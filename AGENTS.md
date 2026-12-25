@@ -1,0 +1,51 @@
+# 信安竞赛·长城杯 AI 多代理协同操作手册 (`ccb-cli`)
+
+本目录提供独立命令行工具 `.\ccb.exe`（默认输出结构化 JSON，零 Python 依赖）和本地进度面板 `.\CcbPanel.exe`（`http://127.0.0.1:8766`），专为 **第二十届全国大学生信息安全竞赛（创新实践能力赛）暨第四届“长城杯”网数智安全大赛（防护赛）** (`ccb.xctf.org.cn`) 打造，适用于 Codex / Claude Code / Gemini CLI / Cursor / Antigravity 等任意 AI Agent。
+
+---
+
+## 赛事合规红线（第 4 / 5 / 6 / 7 条）
+
+1. **本人登录与确认承诺书（第 6 条）**：必须由参赛选手本人在浏览器完成 `ccb.xctf.org.cn` 登录、交互验证码与《参赛承诺书》确认，再导入会话 Cookie/JWT；严禁尝试绕过验证码或代签承诺书。
+2. **完整记录大模型推理分析日志（第 5 条）**：官方明确允许使用大模型答题，但要求赛后上传**完整推理分析日志文件**供裁判参考。
+   - 每个子代理在分析、验证与出解的关键节点，**必须**调用：
+     ```powershell
+     .\ccb.exe log <题目ID> --stage analysis --worker <worker名> --summary "一句话摘要" --content "详细分析步骤与验证过程"
+     ```
+   - 比赛结束前执行 `.\ccb.exe export-log`（或在面板点 **「📝 导出推理日志」**）即可一键导出 `exports/reasoning_log_*.md` 与 `.jsonl` 供上传存档。
+3. **保留手写 Write-up 素材（第 4 条）**：所有脚本、中间输出保留在各自 `workspace_path` 内，赛后由参赛队员据此手动编写规范 Write-up。
+4. **温和访问严禁扫描平台（第 7 条）**：`ccb.exe` 内置跨进程请求锁与温和限流；严禁对平台接口做扫描或盲猜 Flag 刷接口。
+
+---
+
+## 标准赛前准备与赛中流程
+
+1. **检查登录态、选择赛项并同步题单（主代理启动前执行）**：
+   ```powershell
+   .\ccb.exe auth status
+   .\ccb.exe race list --human
+   .\ccb.exe race use <目标赛项race_id>
+   .\ccb.exe sync
+   .\ccb.exe race notices
+   ```
+   - 赛前可先切到 `场景实操-演示赛` (`3d7b0fe54253925b47244fcea8010240`) 联调；正式初赛开赛后执行 `race list` + `race use <正式race_id>` 无缝切换。
+
+2. **多子代理并发分工**：
+   - **1 个靶机子代理（`--worker sub-scene`）**：负责带动态靶机的题目：
+     ```powershell
+     .\ccb.exe next --start --worker sub-scene
+     ```
+   - **N 个离线子代理（`--worker sub-1`, `sub-2`, `sub-3`）**：加 `--offline-only` 零冲突并行：
+     ```powershell
+     .\ccb.exe next --start --worker sub-1 --offline-only
+     ```
+
+3. **每个子代理单题闭环**：
+   - 在返回的 `workspace_path` 内独立分析题目，关键节点用 `.\ccb.exe log <ID> --stage ... --content "..."` 记录推理日志；
+   - 动态靶机：`.\ccb.exe env status` / `.\ccb.exe env start <ID> --worker <w> --wait 120` / `.\ccb.exe env stop`；
+   - 验证 Flag 后提交：`.\ccb.exe submit <ID> "<flag>"`（正确自动停表、回收靶机并记入推理日志；重复错 Flag 本地拦截不消耗次数；错满 5 次自动跳过）；
+   - **区分两种暂放/放弃**：
+     - 题目能做但过于繁杂/耗时 → `.\ccb.exe defer <ID> --reason "繁杂点"`（归入「暂缓攻坚」分区，后期可用 `.\ccb.exe next --start --deferred` 集中复仇）；
+     - 附件损坏/环境不可用等客观无法解 → `.\ccb.exe giveup <ID> --reason "客观原因"`。
+
+4. **严禁输出凭据**：严禁读取或打印 `data/auth.json` 中的任何 Token/Cookie。

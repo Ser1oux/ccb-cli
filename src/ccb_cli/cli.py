@@ -1,0 +1,726 @@
+"""AI-friendly Typer CLI for 信安竞赛·长城杯 (ccb.xctf.org.cn)."""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from .ccb_client import AuthRequiredError, CcbError, SceneBusyError
+from .config import AppConfig
+from .service import CcbService
+
+
+app = typer.Typer(
+    name="ccb",
+    help="信安竞赛·长城杯 (ccb.xctf.org.cn) AI 友好纯 CLI 与多线程协同刷题工具（默认 JSON 输出，支持第 5 条推理日志自动归档导出）",
+    no_args_is_help=True,
+)
+auth_app = typer.Typer(help="管理 ccb.xctf.org.cn 浏览器会话凭据（不绕过验证码，由选手本人登录后导入）")
+race_app = typer.Typer(help="发现、切换赛项并同步官方赛事公告")
+env_app = typer.Typer(help="管理动态靶机（启动 / 状态 / 销毁，支持多子代理保护锁）")
+
+app.add_typer(auth_app, name="auth")
+app.add_typer(race_app, name="race")
+app.add_typer(env_app, name="env")
+
+console = Console()
+
+
+def _get_service() -> CcbService:
+    return CcbService(AppConfig.load())
+
+
+def _emit(
+    command: str,
+    data: Any,
+    *,
+    ok: bool = True,
+    human: bool = False,
+    human_render: Callable[[Any], None] | None = None,
+) -> None:
+    if human and human_render is not None:
+        human_render(data)
+        return
+    print(json.dumps({"ok": ok, "command": command, "data": data}, ensure_ascii=False, indent=2))
+
+
+def _handle_error(command: str, exc: Exception, human: bool) -> None:
+    err_type = type(exc).__name__
+    payload: dict[str, Any] = {"ok": False, "command": command, "error_type": err_type, "error": str(exc)}
+    if isinstance(exc, SceneBusyError) and exc.active_scene:
+        payload["active_scene"] = exc.active_scene
+    if human:
+        console.print(f"[bold red]{err_type}:[/bold red] {exc}")
+    else:
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
+    raise typer.Exit(code=2 if isinstance(exc, AuthRequiredError) else 1)
+
+
+# ---- auth ----
+
+
+@auth_app.command("status")
+def auth_status_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类可读输出")) -> None:
+    """检查当前登录凭据是否有效。"""
+    svc = _get_service()
+    try:
+        res = svc.auth_status()
+        _emit(
+            "auth status",
+            res,
+            ok=bool(res.get("authenticated")),
+            human=human,
+            human_render=lambda d: console.print(
+                f"[green]已认证[/green] 用户: {d.get('username') or '-'} ({d.get('message')})"
+                if d.get("authenticated")
+                else f"[red]未认证[/red]: {d.get('message')}"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("auth status", exc, human)
+    finally:
+        svc.close()
+
+
+@auth_app.command("import")
+def auth_import_cmd(
+    credential: str = typer.Argument(..., help="从浏览器复制的 document.cookie 或 cr_jwttoken JWT"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """导入选手本人在浏览器登录后获取的 Cookie / JWT 凭据并校验。"""
+    svc = _get_service()
+    try:
+        res = svc.auth_import(credential)
+        _emit(
+            "auth import",
+            res,
+            ok=bool(res.get("authenticated")),
+            human=human,
+            human_render=lambda d: console.print(
+                f"[green]凭据导入成功[/green] 用户: {d.get('username') or '-'}"
+                if d.get("authenticated")
+                else f"[yellow]已保存但校验未通过[/yellow]: {d.get('message')}"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("auth import", exc, human)
+    finally:
+        svc.close()
+
+
+@auth_app.command("logout")
+def auth_logout_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类可读输出")) -> None:
+    """清除本地保存的凭据文件。"""
+    svc = _get_service()
+    try:
+        res = svc.auth_logout()
+        _emit("auth logout", res, human=human, human_render=lambda _: console.print("已清除本地凭据。"))
+    except Exception as exc:
+        _handle_error("auth logout", exc, human)
+    finally:
+        svc.close()
+
+
+# ---- race ----
+
+
+@race_app.command("list")
+def race_list_cmd(
+    event_id: Optional[str] = typer.Option(None, "--event", "-e", help="赛事 ID（默认当前长城杯赛事）"),
+    offline: bool = typer.Option(False, "--offline", help="仅读取本地已缓存赛项列表"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """拉取并列出当前长城杯赛事下的所有赛项（如演示赛、正式初赛）。"""
+    svc = _get_service()
+    try:
+        if offline:
+            res = {
+                "event_id": svc.db.get_meta("event_id") or svc.config.event_id,
+                "active_race_id": svc.get_active_race_id(),
+                "races": svc.db.list_races(),
+            }
+        else:
+            res = svc.sync_races(event_id=event_id)
+
+        def _render(d: dict[str, Any]) -> None:
+            tbl = Table(title=f"赛项列表 ({d.get('event_name') or d.get('event_id')})")
+            tbl.add_column("当前")
+            tbl.add_column("race_id")
+            tbl.add_column("简称")
+            tbl.add_column("名称")
+            tbl.add_column("时间窗口")
+            cur = d.get("active_race_id")
+            for r in d.get("races") or []:
+                tbl.add_row(
+                    "*" if r["race_id"] == cur else "",
+                    r["race_id"],
+                    r.get("short_name") or "-",
+                    r.get("name") or "-",
+                    f"{r.get('start_time') or ''} ~ {r.get('end_time') or ''}",
+                )
+            console.print(tbl)
+
+        _emit("race list", res, human=human, human_render=_render)
+    except Exception as exc:
+        _handle_error("race list", exc, human)
+    finally:
+        svc.close()
+
+
+@race_app.command("use")
+def race_use_cmd(
+    race_id: str = typer.Argument(..., help="目标赛项 race_id"),
+    name: Optional[str] = typer.Option(None, "--name", help="可选：自定义赛项显示名"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """切换当前活跃赛项（开赛后一键从演示赛切至正式赛）。"""
+    svc = _get_service()
+    try:
+        res = svc.use_race(race_id, name=name)
+        _emit(
+            "race use",
+            res,
+            human=human,
+            human_render=lambda d: console.print(
+                f"[green]已切换当前赛项[/green]: {(d.get('race') or {}).get('name') or d['active_race_id']} ({d['active_race_id']})"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("race use", exc, human)
+    finally:
+        svc.close()
+
+
+@race_app.command("notices")
+def race_notices_cmd(
+    race_id: Optional[str] = typer.Option(None, "--race", help="指定赛项 ID"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """拉取并查看官方赛事公告 / Hint 更新。"""
+    svc = _get_service()
+    try:
+        res = svc.sync_notices(race_id=race_id)
+
+        def _render(d: dict[str, Any]) -> None:
+            if not d["notices"]:
+                console.print("暂无赛事公告。")
+                return
+            for n in d["notices"]:
+                console.print(f"[bold]{n['title']}[/bold] ({n.get('created_time') or '-'})")
+                console.print(f"  {n['content']}\n")
+
+        _emit("race notices", res, human=human, human_render=_render)
+    except Exception as exc:
+        _handle_error("race notices", exc, human)
+    finally:
+        svc.close()
+
+
+# ---- sync / list / show / next / claim / workers ----
+
+
+@app.command("sync")
+def sync_cmd(
+    race_id: Optional[str] = typer.Option(None, "--race", help="指定赛项 ID（默认当前活跃赛项）"),
+    direction: Optional[str] = typer.Option(None, "--category", "-c", help="按方向筛选同步"),
+    solved_only: bool = typer.Option(False, "--solved-only", help="仅同步已解决状态，防重复做题"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """同步当前赛项题单与已解状态到本地 SQLite。"""
+    svc = _get_service()
+    try:
+        res = svc.sync_challenges(race_id=race_id, direction=direction, solved_only=solved_only)
+        _emit(
+            "sync",
+            res,
+            human=human,
+            human_render=lambda d: console.print(
+                f"[green]同步完成[/green] 赛项 {d['race_id'][:8]} | 远端 {d['total_remote']} 题 | "
+                f"更新 {d['challenges_synced']} 题 | 已解 {d['remote_solved_total']} 题"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("sync", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("list")
+def list_cmd(
+    category: Optional[str] = typer.Option(None, "--category", "-c", help="按分类筛选"),
+    status: Optional[str] = typer.Option(
+        None, "--status", "-s", help="按状态筛选（todo/in_progress/paused/deferred/skipped/given_up/solved）"
+    ),
+    search: Optional[str] = typer.Option(None, "--search", "-q", help="按题名或 ID 搜索"),
+    limit: int = typer.Option(50, "--limit", "-n", min=1, max=500),
+    offset: int = typer.Option(0, "--offset", min=0),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """查看当前赛项题目列表。"""
+    svc = _get_service()
+    try:
+        res = svc.list_challenges(category=category, status=status, search=search, limit=limit, offset=offset)
+
+        def _render(d: dict[str, Any]) -> None:
+            tbl = Table(title=f"题目列表（共 {d['total']} 题，显示 {len(d['items'])} 题）")
+            tbl.add_column("ID")
+            tbl.add_column("状态")
+            tbl.add_column("分类")
+            tbl.add_column("分值", justify="right")
+            tbl.add_column("题名")
+            tbl.add_column("靶机")
+            tbl.add_column("耗时", justify="right")
+            tbl.add_column("解出数", justify="right")
+            for c in d["items"]:
+                tbl.add_row(
+                    c["short_id"],
+                    c["status"],
+                    c["category"],
+                    str(c["score"]),
+                    c["title"],
+                    "有" if c["with_scene"] else "-",
+                    c["elapsed_human"],
+                    str(c["solves_count"]),
+                )
+            console.print(tbl)
+
+        _emit("list", res, human=human, human_render=_render)
+    except Exception as exc:
+        _handle_error("list", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("show")
+def show_cmd(
+    challenge_id: str = typer.Argument(..., help="题目完整 ID 或前 8 位前缀"),
+    refresh: bool = typer.Option(False, "--refresh", "-r", help="强制从平台重新拉取题面"),
+    local: bool = typer.Option(False, "--local", "-l", help="仅读取本地缓存"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """查看题目详情、附件、提交记录与推理日志。"""
+    svc = _get_service()
+    try:
+        data = svc.show_challenge(challenge_id, refresh=refresh, local_only=local)
+        _emit(
+            "show",
+            data,
+            human=human,
+            human_render=lambda d: console.print(
+                f"[bold]{d['short_id']} {d['title']}[/bold] [{d['category']} · {d['score']}分]\n"
+                f"状态: {d['status']} | 耗时: {d['elapsed_human']} | 错次: {d['wrong_attempts']}/{d['max_wrong_attempts']}\n"
+                f"动态靶机: {'有' if d['with_scene'] else '无'} | 附件: {d['attachment_name'] or d['attachment_url'] or '无'}\n"
+                f"描述:\n{d['description'] or '(无)'}"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("show", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("next")
+def next_cmd(
+    category: Optional[str] = typer.Option(None, "--category", "-c", help="限定分类"),
+    worker: str = typer.Option("default", "--worker", "-w", help="子代理唯一标识（如 sub-1）"),
+    offline_only: bool = typer.Option(False, "--offline-only", help="仅领取离线无靶机题"),
+    include_paused: bool = typer.Option(False, "--include-paused", help="允许包含 paused 题目"),
+    deferred: bool = typer.Option(False, "--deferred", help="仅从「暂缓攻坚」(deferred) 分区认领题目"),
+    min_solves: int = typer.Option(0, "--min-solves", min=0, help="最低解出人数（正式赛默认 0 以便开赛即可领题）"),
+    start: bool = typer.Option(False, "--start", help="原子认领并立即开始（拉详情/下附件/开靶机/开始计时）"),
+    no_download: bool = typer.Option(False, "--no-download", help="不自动下载附件"),
+    no_env: bool = typer.Option(False, "--no-env", help="不自动启动靶机"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """原子认领下一道未做题目（优先解出数高且低分热身题，并发安全防撞题）。"""
+    svc = _get_service()
+    try:
+        if start:
+            res = svc.claim_next_and_start(
+                worker_id=worker,
+                category=category,
+                offline_only=offline_only,
+                include_paused=include_paused,
+                only_deferred=deferred,
+                min_solves=min_solves,
+                download=not no_download,
+                start_env=not no_env,
+            )
+            _emit(
+                "next",
+                res,
+                human=human,
+                human_render=lambda d: console.print(
+                    f"[green][{d.get('worker_id')}] 已认领[/green] {d['challenge']['short_id']} {d['challenge']['title']}\n"
+                    f"工作目录: {d.get('workspace_path')}\n"
+                    f"靶机: {(d.get('scene') or {}).get('target_url') or (d.get('scene_warning') or '无')}"
+                    if "challenge" in d
+                    else f"[yellow]{d.get('message')}[/yellow]"
+                ),
+            )
+        else:
+            rid = svc._require_race_id()
+            status_filter = "deferred" if deferred else "todo"
+            lst = svc.list_challenges(race_id=rid, category=category, status=status_filter, limit=20)
+            picked = None
+            for it in lst["items"]:
+                if it["remote_solved"]:
+                    continue
+                if offline_only and (it["with_scene"] or it["category"].lower() in ("web", "pwn")):
+                    continue
+                if min_solves > 0 and it["solves_count"] < min_solves:
+                    continue
+                picked = it
+                break
+            _emit(
+                "next",
+                {"picked": picked},
+                human=human,
+                human_render=lambda d: console.print(
+                    f"推荐下一题: {d['picked']['short_id']} {d['picked']['title']} [{d['picked']['category']}]"
+                    if d["picked"]
+                    else "[yellow]暂无符合条件的待做题目。[/yellow]"
+                ),
+            )
+    except Exception as exc:
+        _handle_error("next", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("claim")
+def claim_cmd(
+    count: int = typer.Option(3, "--count", "-n", min=1, max=12, help="批量认领数量"),
+    prefix: str = typer.Option("sub", "--prefix", help="worker 前缀"),
+    category: Optional[str] = typer.Option(None, "--category", "-c", help="限定分类"),
+    offline_only: bool = typer.Option(False, "--offline-only", help="仅认领离线题"),
+    deferred: bool = typer.Option(False, "--deferred", help="仅从暂缓攻坚分区认领"),
+    no_download: bool = typer.Option(False, "--no-download", help="不自动下载附件"),
+    start_env: bool = typer.Option(False, "--start-env", help="为首题自动启动靶机"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """主代理一次性批量原子认领多道不重复题目分发给并行子代理。"""
+    svc = _get_service()
+    try:
+        res = svc.claim_batch(
+            count=count,
+            prefix=prefix,
+            category=category,
+            offline_only=offline_only,
+            only_deferred=deferred,
+            download=not no_download,
+            start_env=start_env,
+        )
+        _emit("claim", res, human=human)
+    except Exception as exc:
+        _handle_error("claim", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("workers")
+def workers_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类可读输出")) -> None:
+    """查看所有正在并行运行的子代理状态与靶机占用情况。"""
+    svc = _get_service()
+    try:
+        res = svc.list_workers()
+        _emit("workers", res, human=human)
+    except Exception as exc:
+        _handle_error("workers", exc, human)
+    finally:
+        svc.close()
+
+
+# ---- lifecycle ----
+
+
+@app.command("start")
+def start_cmd(
+    challenge_id: str = typer.Argument(..., help="题目 ID 或前 8 位前缀"),
+    worker: str = typer.Option("default", "--worker", "-w", help="子代理标识"),
+    no_download: bool = typer.Option(False, "--no-download", help="不自动下载附件"),
+    no_env: bool = typer.Option(False, "--no-env", help="不自动启动靶机"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """开始指定题目（拉详情、建目录、下附件、开靶机并计时）。"""
+    svc = _get_service()
+    try:
+        res = svc.start_challenge(challenge_id, worker_id=worker, download=not no_download, start_env=not no_env)
+        _emit("start", res, human=human)
+    except Exception as exc:
+        _handle_error("start", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("pause")
+def pause_cmd(
+    challenge_id: str = typer.Argument(..., help="题目 ID 或前缀"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """暂停题目计时。"""
+    svc = _get_service()
+    try:
+        _emit("pause", svc.pause_challenge(challenge_id), human=human)
+    except Exception as exc:
+        _handle_error("pause", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("resume")
+def resume_cmd(
+    challenge_id: str = typer.Argument(..., help="题目 ID 或前缀"),
+    worker: Optional[str] = typer.Option(None, "--worker", "-w", help="子代理标识"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """恢复题目计时。"""
+    svc = _get_service()
+    try:
+        _emit("resume", svc.resume_challenge(challenge_id, worker_id=worker), human=human)
+    except Exception as exc:
+        _handle_error("resume", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("defer")
+def defer_cmd(
+    challenge_id: str = typer.Argument(..., help="题目 ID 或前缀"),
+    reason: str = typer.Option("", "--reason", "-r", help="暂缓原因（如：题目繁杂/耗时较长）"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """暂缓攻坚：题目能做但过于繁杂/耗时，归入「暂缓攻坚」(deferred) 分区待后续复仇。"""
+    svc = _get_service()
+    try:
+        _emit("defer", svc.defer_challenge(challenge_id, reason=reason), human=human)
+    except Exception as exc:
+        _handle_error("defer", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("giveup")
+def giveup_cmd(
+    challenge_id: str = typer.Argument(..., help="题目 ID 或前缀"),
+    reason: str = typer.Option("", "--reason", "-r", help="放弃原因"),
+    complex_defer: bool = typer.Option(False, "--complex", "-c", help="归入「暂缓攻坚」分区（等价于 defer）"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """主动放弃题目并回收靶机（繁杂可解请用 defer 或 --complex）。"""
+    svc = _get_service()
+    try:
+        _emit("giveup", svc.giveup_challenge(challenge_id, reason=reason, complex_defer=complex_defer), human=human)
+    except Exception as exc:
+        _handle_error("giveup", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("reset")
+def reset_cmd(
+    challenge_id: str = typer.Argument(..., help="题目 ID 或前缀"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """重置题目为 todo 并清零本地错次。"""
+    svc = _get_service()
+    try:
+        _emit("reset", svc.reset_challenge(challenge_id), human=human)
+    except Exception as exc:
+        _handle_error("reset", exc, human)
+    finally:
+        svc.close()
+
+
+# ---- env ----
+
+
+@env_app.command("status")
+def env_status_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类可读输出")) -> None:
+    """查看当前活跃动态靶机状态与连接信息。"""
+    svc = _get_service()
+    try:
+        _emit("env status", svc.env_status(), human=human)
+    except Exception as exc:
+        _handle_error("env status", exc, human)
+    finally:
+        svc.close()
+
+
+@env_app.command("start")
+def env_start_cmd(
+    challenge_id: str = typer.Argument(..., help="题目 ID 或前缀"),
+    worker: str = typer.Option("default", "--worker", "-w", help="子代理标识"),
+    wait: int = typer.Option(0, "--wait", help="若靶机被其他子代理占用，最多等待秒数"),
+    force: bool = typer.Option(False, "--force", help="强制关闭已有靶机并启动本题靶机"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """启动题目动态靶机并获取访问地址/端口/凭据。"""
+    svc = _get_service()
+    try:
+        res = svc.env_start(challenge_id, worker_id=worker, wait_sec=wait, force=force)
+        _emit("env start", res, human=human)
+    except Exception as exc:
+        _handle_error("env start", exc, human)
+    finally:
+        svc.close()
+
+
+@env_app.command("stop")
+def env_stop_cmd(
+    challenge_id: Optional[str] = typer.Argument(None, help="可选：题目 ID 或前缀（默认关闭当前活跃靶机）"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """销毁当前活跃动态靶机。"""
+    svc = _get_service()
+    try:
+        _emit("env stop", svc.env_stop(challenge_id), human=human)
+    except Exception as exc:
+        _handle_error("env stop", exc, human)
+    finally:
+        svc.close()
+
+
+# ---- submit ----
+
+
+@app.command("submit")
+def submit_cmd(
+    challenge_id: str = typer.Argument(..., help="题目 ID 或前缀"),
+    flag: str = typer.Argument(..., help="待提交的 Flag"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """提交 Flag（正确自动停表并回收靶机；本地自动拦截重复错 Flag；错满 5 次自动跳过）。"""
+    svc = _get_service()
+    try:
+        res = svc.submit_flag(challenge_id, flag)
+        _emit(
+            "submit",
+            res,
+            human=human,
+            human_render=lambda d: console.print(
+                f"[bold green]CORRECT![/bold green] {d['message']} (耗时 {d['challenge']['elapsed_human']})"
+                if d.get("correct")
+                else f"[bold yellow]WRONG[/bold yellow] {d['message']} ({d.get('wrong_attempts')}/{d.get('max_wrong_attempts')})"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("submit", exc, human)
+    finally:
+        svc.close()
+
+
+# ---- Rule-5 Reasoning Logs & Export ----
+
+
+@app.command("log")
+def log_cmd(
+    challenge_id: str = typer.Argument(..., help="题目 ID 或前缀"),
+    content: str = typer.Option(..., "--content", "-m", help="详细推理分析过程 / 脚本思路 / 验证输出"),
+    stage: str = typer.Option(
+        "analysis", "--stage", "-s", help="阶段标签（recon / analysis / solution / script / verify / flag / note）"
+    ),
+    summary: str = typer.Option("", "--summary", help="一句话摘要"),
+    worker: Optional[str] = typer.Option(None, "--worker", "-w", help="子代理标识"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """记录一条大模型推理分析日志（用于赛后按赛事第 5 条要求导出提交裁判）。"""
+    svc = _get_service()
+    try:
+        res = svc.add_reasoning_log(
+            challenge_id=challenge_id,
+            stage=stage,
+            content=content,
+            summary=summary,
+            worker_id=worker,
+        )
+        _emit("log", res, human=human)
+    except Exception as exc:
+        _handle_error("log", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("export-log")
+def export_log_cmd(
+    race_id: Optional[str] = typer.Option(None, "--race", help="指定赛项 ID（默认当前活跃赛项；传 all 导出全部）"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """一键导出完整大模型推理分析日志文件（Markdown + JSONL，符合赛事第 5 条裁判存档要求）。"""
+    svc = _get_service()
+    try:
+        res = svc.export_reasoning_logs(race_id=race_id)
+        _emit(
+            "export-log",
+            res,
+            human=human,
+            human_render=lambda d: console.print(
+                f"[green]导出完成[/green] 共 {d['logs_count']} 条推理日志:\n"
+                f"  Markdown: {d['markdown_path']}\n"
+                f"  JSONL:    {d['jsonl_path']}"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("export-log", exc, human)
+    finally:
+        svc.close()
+
+
+# ---- stats & dashboard ----
+
+
+@app.command("stats")
+def stats_cmd(
+    race_id: Optional[str] = typer.Option(None, "--race", help="指定赛项 ID"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """查看当前赛项进度、得分、耗时、分类统计与推理日志条数。"""
+    svc = _get_service()
+    try:
+        res = svc.get_stats(race_id=race_id)
+        _emit("stats", res, human=human)
+    except Exception as exc:
+        _handle_error("stats", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("dashboard")
+def dashboard_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="监听地址"),
+    port: int = typer.Option(8766, "--port", "-p", help="监听端口（默认 8766，避免与 BugkuPanel 8765 冲突）"),
+    no_browser: bool = typer.Option(False, "--no-browser", help="不自动打开浏览器"),
+) -> None:
+    """启动本地实时进度 Web 面板。"""
+    import uvicorn
+
+    from .dashboard.app import create_app
+
+    cfg = AppConfig.load()
+    url = f"http://{host}:{port}"
+    if not no_browser:
+        def _open() -> None:
+            time.sleep(0.9)
+            webbrowser.open(url)
+
+        threading.Thread(target=_open, daemon=True).start()
+
+    console.print(f"[bold green]信安竞赛·长城杯进度面板已启动[/bold green]: {url}")
+    uvicorn.run(create_app(cfg), host=host, port=port, log_level="warning")
+
+
+def main() -> None:
+    app()
+
+
+if __name__ == "__main__":
+    main()

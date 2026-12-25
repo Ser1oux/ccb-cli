@@ -1,0 +1,271 @@
+"""Unit tests for ccb-cli core client, state machine, concurrency, deferred partition, Rule-5 logs, and dashboard."""
+
+from __future__ import annotations
+
+import base64
+import concurrent.futures
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from ccb_cli.ccb_client import SceneBusyError, decode_jwt_payload, parse_browser_credentials
+from ccb_cli.config import AppConfig
+from ccb_cli.dashboard.app import create_app
+from ccb_cli.service import CcbService
+
+
+class FakeCcbClient:
+    def __init__(self) -> None:
+        self.started_scenes: list[str] = []
+        self.stopped_scenes: list[str] = []
+        self.submit_calls: list[tuple[str, str]] = []
+        self.correct_flags = {
+            "chk-crypto-001": "flag{crypto_ok}",
+            "chk-web-001": "flag{web_ok}",
+        }
+
+    def close(self) -> None:
+        pass
+
+    def check_auth(self, race_id: str | None = None) -> dict[str, Any]:
+        return {"authenticated": True, "username": "team_alpha", "message": "ok"}
+
+    def fetch_event_detail(self, event_id: str | None = None) -> dict[str, Any]:
+        return {
+            "id": event_id or "evt1",
+            "name": "第四届长城杯",
+            "races": [
+                {
+                    "race_id": "race-demo-001",
+                    "name": "场景实操-演示赛",
+                    "short_name": "演示赛",
+                    "category": 2,
+                    "start_time": "2026-12-22 00:00:00",
+                    "end_time": "2026-12-26 00:00:00",
+                    "race_url": "/saas/contest/web/contest/flag/race-demo-001/GuidePage",
+                }
+            ],
+        }
+
+    def list_checkpoints(self, race_id: str, direction: str | None = None) -> list[dict[str, Any]]:
+        return [
+            {
+                "resource_id": "chk-crypto-001",
+                "name": "EasyRSA",
+                "direction": "Crypto",
+                "score": 100,
+                "solved_count": 42,
+                "online": True,
+                "with_scene": False,
+                "is_solved": False,
+            },
+            {
+                "resource_id": "chk-web-001",
+                "name": "WebWarmup",
+                "direction": "Web",
+                "score": 150,
+                "solved_count": 30,
+                "online": True,
+                "with_scene": True,
+                "is_solved": False,
+            },
+            {
+                "resource_id": "chk-done-001",
+                "name": "SignIn",
+                "direction": "Misc",
+                "score": 50,
+                "solved_count": 200,
+                "online": True,
+                "with_scene": False,
+                "is_solved": True,
+            },
+        ]
+
+    def get_checkpoint_detail(self, race_id: str, checkpoint_id: str) -> dict[str, Any]:
+        if checkpoint_id == "chk-web-001":
+            return {
+                "resource_id": checkpoint_id,
+                "name": "WebWarmup",
+                "direction": "Web",
+                "desc": "Find the flag on the web server.",
+                "with_scene": True,
+                "is_solved": False,
+            }
+        return {
+            "resource_id": checkpoint_id,
+            "name": "EasyRSA" if checkpoint_id == "chk-crypto-001" else checkpoint_id,
+            "direction": "Crypto",
+            "desc": "Factor n and decrypt c.",
+            "with_scene": False,
+            "is_solved": checkpoint_id == "chk-done-001",
+        }
+
+    def start_scene(self, race_id: str, checkpoint_id: str) -> dict[str, Any]:
+        self.started_scenes.append(checkpoint_id)
+        return {"started": True}
+
+    def get_scene_connection(self, race_id: str, checkpoint_id: str, *, reference: str = "302") -> dict[str, Any]:
+        return {
+            "recycle": 1800,
+            "domains": {
+                "web": [{"address": "http://10.0.0.1:8080"}],
+                "pwn": [],
+            },
+        }
+
+    def stop_scene(self, race_id: str, checkpoint_id: str) -> dict[str, Any]:
+        self.stopped_scenes.append(checkpoint_id)
+        return {"stopped": True}
+
+    def submit_flag(self, race_id: str, checkpoint_id: str, flag: str) -> dict[str, Any]:
+        self.submit_calls.append((checkpoint_id, flag))
+        ok = self.correct_flags.get(checkpoint_id) == flag
+        return {
+            "code": "AD-000000",
+            "message": "提交成功" if ok else "Flag错误",
+            "data": {"is_pass": ok, "is_duplicate": False, "score": 100 if ok else 0},
+        }
+
+    def list_notices(self, race_id: str) -> list[dict[str, Any]]:
+        return [{"id": "n1", "title": "比赛提示", "content": "第5条要求提交完整推理日志", "create_time": "2026-12-25 12:00:00"}]
+
+
+def _make_fake_jwt(payload: dict[str, Any]) -> str:
+    h = base64.urlsafe_b64encode(b'{"alg":"HS256","typ":"JWT"}').decode().rstrip("=")
+    p = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode().rstrip("=")
+    return f"{h}.{p}.sig"
+
+
+def test_parse_browser_credentials_formats() -> None:
+    tok = _make_fake_jwt({"username": "ser1oux", "exp": int(time.time()) + 3600})
+    p1 = parse_browser_credentials(f"language=zh-CN; tenant=ccb01; cr_jwttoken={tok}; other=1")
+    assert p1["jwt_token"] == tok
+    assert p1["tenant"] == "ccb01"
+
+    p2 = parse_browser_credentials(f"JWT {tok}")
+    assert p2["jwt_token"] == tok
+
+    p3 = parse_browser_credentials(tok)
+    assert p3["jwt_token"] == tok
+    assert decode_jwt_payload(tok)["username"] == "ser1oux"
+
+
+def test_full_lifecycle_guardrails_and_rule5_logs(tmp_path: Path) -> None:
+    cfg = AppConfig.load(root_dir=tmp_path)
+    fake = FakeCcbClient()
+    svc = CcbService(cfg, client=fake)  # type: ignore[arg-type]
+
+    # Sync races & challenges
+    r_res = svc.sync_races()
+    assert r_res["active_race_id"] == "race-demo-001"
+    s_res = svc.sync_challenges()
+    assert s_res["total_remote"] == 3
+    assert s_res["remote_solved_total"] == 1
+
+    # Start web challenge -> boots scene and extracts URL
+    st_web = svc.start_challenge("chk-web-001", worker_id="sub-scene", download=False, start_env=True)
+    assert st_web["scene"]["target_url"] == "http://10.0.0.1:8080"
+
+    # Another worker trying to steal active scene without force must get SceneBusyError
+    try:
+        svc.env_start("chk-crypto-001", worker_id="sub-2", wait_sec=0)
+        assert False, "Expected SceneBusyError"
+    except SceneBusyError:
+        pass
+
+    # Record Rule-5 reasoning log
+    log_res = svc.add_reasoning_log(
+        challenge_id="chk-web-001",
+        worker_id="sub-scene",
+        stage="analysis",
+        summary="定位到接口逻辑",
+        content="分析目标参数处理过程并构造验证请求，成功获取 flag。",
+    )
+    assert log_res["log_id"] > 0
+
+    # Duplicate wrong flag is locally intercepted; 5 wrong flags auto-skip and stop scene
+    r1 = svc.submit_flag("chk-web-001", "flag{bad1}")
+    assert r1["correct"] is False and r1["wrong_attempts"] == 1
+    r_dup = svc.submit_flag("chk-web-001", "flag{bad1}")
+    assert r_dup["duplicate_flag"] is True and r_dup["wrong_attempts"] == 1
+    assert len(fake.submit_calls) == 1
+
+    for i in range(2, 6):
+        r = svc.submit_flag("chk-web-001", f"flag{{bad{i}}}")
+    assert r["auto_skipped"] is True
+    assert r["challenge"]["status"] == "skipped"
+    assert svc.db.get_active_scene() is None
+    assert "chk-web-001" in fake.stopped_scenes
+
+    # Solve crypto challenge cleanly
+    svc.start_challenge("chk-crypto-001", worker_id="sub-1", download=False, start_env=False)
+    ok = svc.submit_flag("chk-crypto-001", "flag{crypto_ok}")
+    assert ok["correct"] is True
+    assert ok["challenge"]["solve_source"] == "cli"
+
+    # Export Rule-5 reasoning logs (Markdown + JSONL)
+    exp = svc.export_reasoning_logs()
+    assert exp["logs_count"] >= 4
+    assert Path(exp["markdown_path"]).exists()
+    assert Path(exp["jsonl_path"]).exists()
+    md_text = Path(exp["markdown_path"]).read_text(encoding="utf-8")
+    assert "EasyRSA" in md_text and "WebWarmup" in md_text
+
+    # Notices sync
+    n_res = svc.sync_notices()
+    assert n_res["count"] == 1
+    svc.close()
+
+
+def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
+    cfg = AppConfig.load(root_dir=tmp_path)
+    fake = FakeCcbClient()
+    svc = CcbService(cfg, client=fake)  # type: ignore[arg-type]
+    svc.use_race("race-par-001", name="并行测试赛")
+
+    for i in range(6):
+        svc.db.upsert_challenge_summary(
+            challenge_id=f"cid-{i:03d}",
+            race_id="race-par-001",
+            title=f"Crypto #{i}",
+            category="Crypto",
+            score=100 + i * 10,
+            solves_count=50 - i,
+            with_scene=False,
+        )
+
+    def _claim(idx: int) -> str | None:
+        row = svc.db.atomic_claim_next(race_id="race-par-001", worker_id=f"w-{idx}", offline_only=True)
+        return row["id"] if row else None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        claimed = [r for r in ex.map(_claim, range(6)) if r is not None]
+    assert len(claimed) == 6
+    assert len(set(claimed)) == 6
+
+    # Defer 2 challenges
+    d1 = svc.defer_challenge("cid-000", reason="大数格规约耗时过长")
+    assert d1["challenge"]["status"] == "deferred"
+    d2 = svc.giveup_challenge("cid-001", reason="繁杂多阶段逆向", complex_defer=True)
+    assert d2["deferred"] is True and d2["challenge"]["status"] == "deferred"
+
+    # Normal claim skips deferred; only_deferred=True claims highest solves deferred
+    assert svc.db.atomic_claim_next(race_id="race-par-001", worker_id="w-x") is None
+    reclaimed = svc.db.atomic_claim_next(race_id="race-par-001", worker_id="w-rev", only_deferred=True)
+    assert reclaimed is not None and reclaimed["id"] == "cid-000"
+
+    # Dashboard API checks
+    svc.close()
+    tc = TestClient(create_app(cfg))
+    assert tc.get("/").status_code == 200
+    assert "信安竞赛·长城杯" in tc.get("/").text
+    assert tc.get("/api/overview").json()["summary"]["deferred"] == 1
+    r_def = tc.post("/api/actions/defer/cid-000", json={"reason": "面板手动移入"})
+    assert r_def.status_code == 200
+    assert tc.get("/api/challenges?status=deferred").json()["total"] == 2
+    r_exp = tc.post("/api/actions/export-log")
+    assert r_exp.status_code == 200
+    assert r_exp.json()["logs_count"] >= 2
