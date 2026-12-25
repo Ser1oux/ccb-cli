@@ -14,6 +14,7 @@ from typing import Any
 from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError
 from .config import AppConfig
 from .db import Database
+from .hub_client import HubClient, load_hub_config, save_hub_config
 
 
 CLOUD_DRIVE_HOSTS = (
@@ -98,14 +99,104 @@ def _extract_scene_domains(conn_data: dict[str, Any]) -> tuple[str | None, list[
 
 
 class CcbService:
-    def __init__(self, config: AppConfig, client: CcbClient | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        client: CcbClient | None = None,
+        hub: HubClient | None = None,
+    ) -> None:
         self.config = config
         self.config.ensure_dirs()
         self.db = Database(config.db_path)
         self.client = client or CcbClient(config, db=self.db)
+        self.hub: HubClient | None = hub
+        if self.hub is None and config.hub_url:
+            self.hub = HubClient(
+                config.hub_url,
+                token=config.hub_token,
+                machine_name=config.machine_name,
+            )
 
     def close(self) -> None:
         self.client.close()
+        if self.hub is not None:
+            self.hub.close()
+
+    def _qualify_worker(self, worker_id: str) -> str:
+        if self.hub is not None:
+            return self.hub.qualify_worker(worker_id)
+        if self.config.machine_name and "/" not in worker_id:
+            return f"{self.config.machine_name}/{worker_id}"
+        return worker_id
+
+    def _report_to_hub(self, ch: dict[str, Any]) -> None:
+        if self.hub is None:
+            return
+        try:
+            self.hub.report_status(
+                race_id=ch["race_id"],
+                challenge_id=ch["id"],
+                status=ch["status"],
+                worker_id=ch.get("worker_id"),
+                title=ch.get("title"),
+                category=ch.get("category"),
+                score=float(ch.get("score") or 0),
+                with_scene=bool(ch.get("with_scene")),
+                remote_solved=bool(ch.get("remote_solved")),
+                solve_source=ch.get("solve_source"),
+                wrong_attempts=int(ch.get("wrong_attempts") or 0),
+                skip_reason=ch.get("skip_reason"),
+                accumulated_sec=float(ch.get("accumulated_sec") or 0.0),
+            )
+        except Exception:
+            pass
+
+    # ---- LAN Team Hub Management ----
+
+    def hub_join(self, hub_url: str, *, token: str = "", machine_name: str = "") -> dict[str, Any]:
+        import socket as _sock
+
+        clean_url = hub_url.strip().rstrip("/")
+        if not clean_url.startswith(("http://", "https://")):
+            clean_url = "http://" + clean_url
+        mname = (machine_name or _sock.gethostname() or "PC").strip()
+        hc = HubClient(clean_url, token=token.strip(), machine_name=mname)
+        try:
+            info = hc.info()
+        finally:
+            hc.close()
+        save_hub_config(
+            self.config.hub_path,
+            {"hub_url": clean_url, "hub_token": token.strip(), "machine_name": mname},
+        )
+        # Align local active race with Captain Hub automatically
+        if info.get("active_race_id"):
+            self.use_race(str(info["active_race_id"]), name=str(info.get("active_race_name") or ""))
+        self.db.log_event("hub", f"已加入队长主机 Hub ({clean_url})，本机标识: {mname}")
+        return {"joined": True, "hub_url": clean_url, "machine_name": mname, "hub_info": info}
+
+    def hub_status(self) -> dict[str, Any]:
+        saved = load_hub_config(self.config.hub_path)
+        url = self.config.hub_url or str(saved.get("hub_url") or "")
+        mname = self.config.machine_name or str(saved.get("machine_name") or "")
+        if not url:
+            return {"connected": False, "mode": "standalone", "message": "当前为单机模式（未连接队长主机 Hub）"}
+        hc = self.hub or HubClient(url, token=self.config.hub_token or str(saved.get("hub_token") or ""), machine_name=mname)
+        close_after = self.hub is None
+        try:
+            info = hc.info()
+            return {"connected": True, "mode": "hub_client", "hub_url": url, "machine_name": mname, "hub_info": info}
+        except CcbError as exc:
+            return {"connected": False, "mode": "hub_client", "hub_url": url, "machine_name": mname, "error": str(exc)}
+        finally:
+            if close_after:
+                hc.close()
+
+    def hub_leave(self) -> dict[str, Any]:
+        if self.config.hub_path.exists():
+            self.config.hub_path.unlink(missing_ok=True)
+        self.db.log_event("hub", "已退出局域网多机 Hub 模式，切回单机模式")
+        return {"left": True, "mode": "standalone"}
 
     # ---- Active Race & Audit File ----
 
@@ -402,6 +493,25 @@ class CcbService:
         self.db.set_meta("last_sync_at", str(now))
         if solved_only:
             self.db.set_meta("last_solved_sync_at", str(now))
+        if self.hub is not None and items:
+            try:
+                race = self.db.get_race(rid)
+                snap = [
+                    {
+                        "id": c["id"],
+                        "title": c["title"],
+                        "category": c["category"],
+                        "score": c["score"],
+                        "solves_count": c["solves_count"],
+                        "online": bool(c["online"]),
+                        "with_scene": bool(c["with_scene"]),
+                        "remote_solved": bool(c["remote_solved"]),
+                    }
+                    for c in self.db.fetch_all_challenges(race_id=rid)
+                ]
+                self.hub.sync_snapshot(race_id=rid, race_name=str((race or {}).get("name") or rid), items=snap)
+            except Exception:
+                pass
         self.db.log_event(
             "sync",
             f"赛项同步完成：共拉取 {len(items)} 题，已解 {solved_cnt} 题"
@@ -588,11 +698,13 @@ class CcbService:
 
         if ch["remote_solved"] or ch["status"] == "solved":
             self.db.update_challenge_fields(cid, status="solved", remote_solved=1, active_session_start=None)
+            fresh_solved = self.db.get_challenge(cid) or ch
+            self._report_to_hub(fresh_solved)
             return {
                 "already_solved": True,
-                "worker_id": worker_id,
+                "worker_id": self._qualify_worker(worker_id),
                 "message": f"题目 {ch['title']} 已在平台解决，已自动跳过。",
-                "challenge": self._serialize_challenge(self.db.get_challenge(cid) or ch),
+                "challenge": self._serialize_challenge(fresh_solved),
             }
 
         # Defer newly discovered online scenes if offline_only
@@ -600,11 +712,13 @@ class CcbService:
             self.db.update_challenge_fields(
                 cid, status="todo", worker_id=None, active_session_start=None, updated_at=time.time()
             )
+            fresh_todo = self.db.get_challenge(cid) or ch
+            self._report_to_hub(fresh_todo)
             return {
                 "deferred_online": True,
-                "worker_id": worker_id,
+                "worker_id": self._qualify_worker(worker_id),
                 "message": f"题目 {ch['title']} 需要动态靶机，已留给靶机子代理。",
-                "challenge": self._serialize_challenge(self.db.get_challenge(cid) or ch),
+                "challenge": self._serialize_challenge(fresh_todo),
             }
 
         # Check cloud drive link when no direct attachment & no scene
@@ -615,18 +729,21 @@ class CcbService:
             self.db.update_challenge_fields(
                 cid, status="skipped", skip_reason=reason, active_session_start=None, updated_at=time.time()
             )
+            fresh_skip = self.db.get_challenge(cid) or ch
+            self._report_to_hub(fresh_skip)
             self.db.log_event("auto_skip", f"题目 {ch['title']} {reason}", race_id=rid, challenge_id=cid)
             return {
                 "auto_skipped": True,
                 "skip_reason": reason,
-                "worker_id": worker_id,
-                "challenge": self._serialize_challenge(self.db.get_challenge(cid) or ch),
+                "worker_id": self._qualify_worker(worker_id),
+                "challenge": self._serialize_challenge(fresh_skip),
             }
 
+        q_worker = self._qualify_worker(worker_id)
         # Auto-pause any OTHER in_progress challenge held by the SAME worker_id
         auto_paused: list[str] = []
         now = time.time()
-        for active in self.db.get_in_progress_challenges(worker_id=worker_id):
+        for active in self.db.get_in_progress_challenges(worker_id=q_worker):
             if active["id"] != cid:
                 new_acc = self._close_active_timer(active, now)
                 self.db.update_challenge_fields(
@@ -636,6 +753,7 @@ class CcbService:
                     active_session_start=None,
                     updated_at=now,
                 )
+                self._report_to_hub(self.db.get_challenge(active["id"]) or active)
                 auto_paused.append(active["id"])
 
         # Prepare workspace & download attachment BEFORE stamping timer
@@ -661,7 +779,7 @@ class CcbService:
         scene_warning: str | None = None
         if start_env and ch["with_scene"]:
             try:
-                scene_info = self.env_start(cid, worker_id=worker_id, wait_sec=0)
+                scene_info = self.env_start(cid, worker_id=q_worker, wait_sec=0)
             except SceneBusyError as exc:
                 scene_busy = True
                 scene_warning = str(exc)
@@ -673,35 +791,36 @@ class CcbService:
         self.db.update_challenge_fields(
             cid,
             status="in_progress",
-            worker_id=worker_id,
+            worker_id=q_worker,
             workspace_path=str(ws),
             active_session_start=stamp,
             last_activity_at=stamp,
             started_at=ch["started_at"] or stamp,
             updated_at=stamp,
         )
+        fresh = self.db.get_challenge(cid)
+        assert fresh is not None
+        self._report_to_hub(fresh)
         self.db.log_event(
             "start",
-            f"[{worker_id}] 开始做题 {ch['title']} ({ch['category']}, {ch['score']}分)",
+            f"[{q_worker}] 开始做题 {ch['title']} ({ch['category']}, {ch['score']}分)",
             race_id=rid,
             challenge_id=cid,
             now=stamp,
         )
         self.add_reasoning_log(
             challenge_id=cid,
-            worker_id=worker_id,
+            worker_id=q_worker,
             stage="recon",
             summary=f"认领题目 {ch['title']} ({ch['category']})",
             content=f"工作区: {ws}\n附件: {', '.join(downloaded_files) or '无'}\n靶机: {(scene_info or {}).get('target_url') or '无'}",
             race_id=rid,
             now=stamp,
         )
-        fresh = self.db.get_challenge(cid)
-        assert fresh is not None
         return {
             "already_solved": False,
             "auto_skipped": False,
-            "worker_id": worker_id,
+            "worker_id": q_worker,
             "challenge": self._serialize_challenge(fresh, now=stamp),
             "workspace_path": str(ws),
             "downloaded_files": downloaded_files,
@@ -728,27 +847,62 @@ class CcbService:
         max_auto_skips: int = 15,
     ) -> dict[str, Any]:
         self.reconcile_idle()
-        rid = self._require_race_id(race_id)
+        rid = race_id or self.get_active_race_id()
+        if not rid and self.hub is None:
+            rid = self._require_race_id(race_id)
         auto_skipped_list: list[dict[str, Any]] = []
         for _ in range(max_auto_skips):
-            claimed = self.db.atomic_claim_next(
-                race_id=rid,
-                worker_id=worker_id,
-                category=category,
-                offline_only=offline_only,
-                include_paused=include_paused,
-                only_deferred=only_deferred,
-                min_solves=min_solves,
-            )
-            if claimed is None:
-                return {
-                    "picked": None,
-                    "worker_id": worker_id,
-                    "auto_skipped_challenges": auto_skipped_list,
-                    "message": "当前筛选条件下没有可认领的待做题目（可先执行 `ccb sync` 或放宽筛选）。",
-                }
+            if self.hub is not None:
+                hub_res = self.hub.claim(
+                    race_id=rid,
+                    worker_id=worker_id,
+                    category=category,
+                    offline_only=offline_only,
+                    include_paused=include_paused,
+                    only_deferred=only_deferred,
+                    min_solves=min_solves,
+                )
+                claimed = hub_res.get("claimed")
+                if claimed is None:
+                    return {
+                        "picked": None,
+                        "worker_id": self._qualify_worker(worker_id),
+                        "auto_skipped_challenges": auto_skipped_list,
+                        "message": hub_res.get("message") or "队长主机队列暂无可认领题目。",
+                    }
+                # Seed local SQLite mirror so start_challenge / submit work seamlessly locally
+                rid = str(hub_res.get("race_id") or claimed.get("race_id") or rid or "")
+                self.db.upsert_challenge_summary(
+                    challenge_id=str(claimed["id"]),
+                    race_id=rid,
+                    title=str(claimed.get("title") or claimed["id"]),
+                    category=str(claimed.get("category") or "Unknown"),
+                    score=float(claimed.get("score") or 0),
+                    solves_count=int(claimed.get("solves_count") or 0),
+                    online=bool(claimed.get("online", True)),
+                    with_scene=bool(claimed.get("with_scene", False)),
+                    remote_solved=bool(claimed.get("remote_solved", False)),
+                )
+            else:
+                assert rid is not None
+                claimed = self.db.atomic_claim_next(
+                    race_id=rid,
+                    worker_id=worker_id,
+                    category=category,
+                    offline_only=offline_only,
+                    include_paused=include_paused,
+                    only_deferred=only_deferred,
+                    min_solves=min_solves,
+                )
+                if claimed is None:
+                    return {
+                        "picked": None,
+                        "worker_id": worker_id,
+                        "auto_skipped_challenges": auto_skipped_list,
+                        "message": "当前筛选条件下没有可认领的待做题目（可先执行 `ccb sync` 或放宽筛选）。",
+                    }
             res = self.start_challenge(
-                claimed["id"],
+                str(claimed["id"]),
                 worker_id=worker_id,
                 offline_only=offline_only,
                 download=download,
@@ -815,6 +969,8 @@ class CcbService:
         return {"requested": count, "claimed_count": len(assignments), "assignments": assignments}
 
     def list_workers(self) -> dict[str, Any]:
+        if self.hub is not None:
+            return self.hub.workers()
         self.reconcile_idle()
         now = time.time()
         active_scene = self.db.get_active_scene()
@@ -901,14 +1057,24 @@ class CcbService:
         ch = self._resolve_ch(id_or_prefix)
         cid = ch["id"]
         rid = ch["race_id"]
+        q_worker = self._qualify_worker(worker_id)
 
         deadline = time.time() + max(0, wait_sec)
         while True:
+            if self.hub is not None:
+                try:
+                    self.hub.scene_acquire(race_id=rid, challenge_id=cid, worker_id=q_worker, force=force)
+                    break
+                except SceneBusyError:
+                    if time.time() >= deadline:
+                        raise
+                    time.sleep(2.0)
+                    continue
             cur = self.db.get_active_scene()
             if cur is None or cur["challenge_id"] == cid:
                 break
             owner = cur.get("worker_id") or cur.get("challenge_worker_id") or "default"
-            if force or owner == worker_id:
+            if force or owner == q_worker:
                 self._stop_scene_for(cur["race_id"], cur["challenge_id"], reason=f"切换至题目 {ch['title']}")
                 break
             if time.time() >= deadline:
@@ -946,12 +1112,25 @@ class CcbService:
             raw_info=json.dumps(conn_data or start_res, ensure_ascii=False)[:1000],
             started_at=now,
             expires_at=expires_at,
-            worker_id=worker_id,
+            worker_id=q_worker,
             now=now,
         )
+        if self.hub is not None:
+            try:
+                self.hub.scene_update(
+                    race_id=rid,
+                    challenge_id=cid,
+                    worker_id=q_worker,
+                    target_url=target_url,
+                    domains=domains,
+                    raw_info=json.dumps(conn_data or start_res, ensure_ascii=False)[:1000],
+                    expires_at=expires_at,
+                )
+            except Exception:
+                pass
         self.db.log_event(
             "env_start",
-            f"[{worker_id}] 启动靶机 {ch['title']} -> {target_url or '启动中（稍后 env status 查看）'}",
+            f"[{q_worker}] 启动靶机 {ch['title']} -> {target_url or '启动中（稍后 env status 查看）'}",
             race_id=rid,
             challenge_id=cid,
             now=now,
@@ -968,6 +1147,11 @@ class CcbService:
         except CcbError as exc:
             msg = f"远程销毁返回提示（已清理本地状态）：{exc}"
         self.db.clear_active_scene(challenge_id)
+        if self.hub is not None:
+            try:
+                self.hub.scene_release(challenge_id=challenge_id)
+            except Exception:
+                pass
         self.db.log_event(
             "env_stop",
             f"关闭靶机 ({challenge_id[:8]})：{reason or msg}",
@@ -995,14 +1179,16 @@ class CcbService:
         self.db.update_challenge_fields(
             ch["id"], status="paused", accumulated_sec=new_acc, active_session_start=None, updated_at=now
         )
+        fresh = self.db.get_challenge(ch["id"]) or ch
+        self._report_to_hub(fresh)
         self.db.log_event("pause", f"暂停题目 {ch['title']}", race_id=ch["race_id"], challenge_id=ch["id"], now=now)
-        return {"paused": True, "challenge": self._serialize_challenge(self.db.get_challenge(ch["id"]) or ch, now=now)}
+        return {"paused": True, "challenge": self._serialize_challenge(fresh, now=now)}
 
     def resume_challenge(self, id_or_prefix: str, worker_id: str | None = None) -> dict[str, Any]:
         self.reconcile_idle()
         ch = self._resolve_ch(id_or_prefix)
         now = time.time()
-        eff_worker = worker_id or ch.get("worker_id") or "default"
+        eff_worker = self._qualify_worker(worker_id or ch.get("worker_id") or "default")
         self.db.update_challenge_fields(
             ch["id"],
             status="in_progress",
@@ -1012,8 +1198,10 @@ class CcbService:
             started_at=ch["started_at"] or now,
             updated_at=now,
         )
+        fresh = self.db.get_challenge(ch["id"]) or ch
+        self._report_to_hub(fresh)
         self.db.log_event("resume", f"[{eff_worker}] 恢复题目 {ch['title']}", race_id=ch["race_id"], challenge_id=ch["id"], now=now)
-        return {"resumed": True, "worker_id": eff_worker, "challenge": self._serialize_challenge(self.db.get_challenge(ch["id"]) or ch, now=now)}
+        return {"resumed": True, "worker_id": eff_worker, "challenge": self._serialize_challenge(fresh, now=now)}
 
     def defer_challenge(self, id_or_prefix: str, reason: str = "") -> dict[str, Any]:
         self.reconcile_idle()
@@ -1031,6 +1219,8 @@ class CcbService:
             active_session_start=None,
             updated_at=now,
         )
+        fresh = self.db.get_challenge(ch["id"]) or ch
+        self._report_to_hub(fresh)
         cur_scene = self.db.get_active_scene()
         stopped = self._stop_scene_for(ch["race_id"], ch["id"], reason="暂缓攻坚回收靶机") if (cur_scene and cur_scene["challenge_id"] == ch["id"]) else None
         self.db.log_event("defer", f"移入暂缓攻坚 {ch['title']}：{eff_reason}", race_id=ch["race_id"], challenge_id=ch["id"], now=now)
@@ -1043,7 +1233,7 @@ class CcbService:
             race_id=ch["race_id"],
             now=now,
         )
-        return {"deferred": True, "stopped_scene": stopped, "challenge": self._serialize_challenge(self.db.get_challenge(ch["id"]) or ch, now=now)}
+        return {"deferred": True, "stopped_scene": stopped, "challenge": self._serialize_challenge(fresh, now=now)}
 
     def giveup_challenge(self, id_or_prefix: str, reason: str = "", *, complex_defer: bool = False) -> dict[str, Any]:
         if complex_defer:
@@ -1063,10 +1253,12 @@ class CcbService:
             active_session_start=None,
             updated_at=now,
         )
+        fresh = self.db.get_challenge(ch["id"]) or ch
+        self._report_to_hub(fresh)
         cur_scene = self.db.get_active_scene()
         stopped = self._stop_scene_for(ch["race_id"], ch["id"], reason="放弃题目回收靶机") if (cur_scene and cur_scene["challenge_id"] == ch["id"]) else None
         self.db.log_event("giveup", f"放弃题目 {ch['title']}：{eff_reason}", race_id=ch["race_id"], challenge_id=ch["id"], now=now)
-        return {"given_up": True, "stopped_scene": stopped, "challenge": self._serialize_challenge(self.db.get_challenge(ch["id"]) or ch, now=now)}
+        return {"given_up": True, "stopped_scene": stopped, "challenge": self._serialize_challenge(fresh, now=now)}
 
     def reset_challenge(self, id_or_prefix: str) -> dict[str, Any]:
         self.reconcile_idle()
@@ -1083,8 +1275,10 @@ class CcbService:
             active_session_start=None,
             updated_at=now,
         )
+        fresh = self.db.get_challenge(ch["id"]) or ch
+        self._report_to_hub(fresh)
         self.db.log_event("reset", f"重置题目 {ch['title']} 为待做", race_id=ch["race_id"], challenge_id=ch["id"], now=now)
-        return {"reset": True, "challenge": self._serialize_challenge(self.db.get_challenge(ch["id"]) or ch, now=now)}
+        return {"reset": True, "challenge": self._serialize_challenge(fresh, now=now)}
 
     # ---- Flag Submission ----
 
@@ -1159,6 +1353,8 @@ class CcbService:
                 solved_at=now,
                 updated_at=now,
             )
+            fresh_ok = self.db.get_challenge(cid) or ch
+            self._report_to_hub(fresh_ok)
             cur_scene = self.db.get_active_scene()
             stopped = self._stop_scene_for(rid, cid, reason="解题成功回收靶机") if (cur_scene and cur_scene["challenge_id"] == cid) else None
             self.db.log_event(
@@ -1184,7 +1380,7 @@ class CcbService:
                 "auto_skipped": False,
                 "message": msg,
                 "stopped_scene": stopped,
-                "challenge": self._serialize_challenge(self.db.get_challenge(cid) or ch, now=now),
+                "challenge": self._serialize_challenge(fresh_ok, now=now),
             }
 
         new_wrong = int(ch["wrong_attempts"] or 0) + 1
@@ -1203,12 +1399,16 @@ class CcbService:
                 last_activity_at=now,
                 updated_at=now,
             )
+            fresh_w = self.db.get_challenge(cid) or ch
+            self._report_to_hub(fresh_w)
             cur_scene = self.db.get_active_scene()
             if cur_scene and cur_scene["challenge_id"] == cid:
                 stopped = self._stop_scene_for(rid, cid, reason="错误超限回收靶机")
             self.db.log_event("auto_skip", f"题目 {ch['title']} {reason}", race_id=rid, challenge_id=cid, now=now)
         else:
             self.db.update_challenge_fields(cid, wrong_attempts=new_wrong, last_activity_at=now, updated_at=now)
+            fresh_w = self.db.get_challenge(cid) or ch
+            self._report_to_hub(fresh_w)
             self.db.log_event(
                 "submit_wrong",
                 f"题目 {ch['title']} Flag 错误 ({new_wrong}/{self.config.max_wrong_attempts})：{msg}",
@@ -1224,7 +1424,7 @@ class CcbService:
             "remaining_attempts": max(0, self.config.max_wrong_attempts - new_wrong),
             "message": msg,
             "stopped_scene": stopped,
-            "challenge": self._serialize_challenge(self.db.get_challenge(cid) or ch, now=now),
+            "challenge": self._serialize_challenge(fresh_w, now=now),
         }
 
     # ---- Rule-5 Reasoning Logs & Judge Audit Export ----
@@ -1240,6 +1440,7 @@ class CcbService:
         artifacts: list[str] | None = None,
         race_id: str | None = None,
         now: float | None = None,
+        forward_to_hub: bool = True,
     ) -> dict[str, Any]:
         ts = now or time.time()
         resolved_cid: str | None = None
@@ -1251,12 +1452,14 @@ class CcbService:
                 rid = ch["race_id"]
             else:
                 resolved_cid = challenge_id
+        q_worker = self._qualify_worker(worker_id) if worker_id else None
+        eff_summary = summary.strip() or content.strip().splitlines()[0][:80]
         log_id = self.db.add_reasoning_log(
             race_id=rid,
             challenge_id=resolved_cid,
-            worker_id=worker_id,
+            worker_id=q_worker,
             stage=stage.strip() or "analysis",
-            summary=summary.strip() or content.strip().splitlines()[0][:80],
+            summary=eff_summary,
             content=content,
             artifacts=artifacts,
             now=ts,
@@ -1268,13 +1471,26 @@ class CcbService:
                 "ts": round(ts, 3),
                 "race_id": rid,
                 "challenge_id": resolved_cid,
-                "worker_id": worker_id,
+                "worker_id": q_worker,
                 "stage": stage,
-                "summary": summary,
+                "summary": eff_summary,
                 "content": content,
                 "artifacts": artifacts or [],
             }
         )
+        if forward_to_hub and self.hub is not None:
+            try:
+                self.hub.push_log(
+                    race_id=rid,
+                    challenge_id=resolved_cid,
+                    worker_id=q_worker,
+                    stage=stage.strip() or "analysis",
+                    summary=eff_summary,
+                    content=content,
+                    artifacts=artifacts,
+                )
+            except Exception:
+                pass
         return {"log_id": log_id, "race_id": rid, "challenge_id": resolved_cid, "stage": stage, "timestamp": _fmt_iso(ts)}
 
     def export_reasoning_logs(self, race_id: str | None = None) -> dict[str, Any]:

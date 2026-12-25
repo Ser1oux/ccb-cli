@@ -6,12 +6,13 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from ..ccb_client import CcbError
 from ..config import AppConfig
+from ..hub_client import get_local_lan_ips
 from ..service import CcbService
 
 
@@ -45,12 +46,79 @@ class SyncRequest(BaseModel):
     solved_only: bool = False
 
 
+class HubClaimRequest(BaseModel):
+    race_id: str | None = None
+    worker_id: str
+    category: str | None = None
+    offline_only: bool = False
+    include_paused: bool = False
+    only_deferred: bool = False
+    min_solves: int = 0
+
+
+class HubReportRequest(BaseModel):
+    race_id: str
+    challenge_id: str
+    status: str
+    worker_id: str | None = None
+    title: str | None = None
+    category: str | None = None
+    score: float | None = None
+    with_scene: bool | None = None
+    remote_solved: bool | None = None
+    solve_source: str | None = None
+    wrong_attempts: int | None = None
+    skip_reason: str | None = None
+    accumulated_sec: float | None = None
+
+
+class HubSceneAcquireRequest(BaseModel):
+    race_id: str
+    challenge_id: str
+    worker_id: str
+    force: bool = False
+
+
+class HubSceneUpdateRequest(BaseModel):
+    race_id: str
+    challenge_id: str
+    worker_id: str
+    target_url: str | None = None
+    domains: list[dict[str, Any]] = []
+    raw_info: str | None = None
+    expires_at: float | None = None
+
+
+class HubSceneReleaseRequest(BaseModel):
+    challenge_id: str | None = None
+
+
+class HubLogRequest(BaseModel):
+    race_id: str
+    challenge_id: str | None = None
+    worker_id: str | None = None
+    stage: str = "analysis"
+    summary: str = ""
+    content: str
+    artifacts: list[str] = []
+
+
+class HubSnapshotRequest(BaseModel):
+    race_id: str
+    race_name: str = ""
+    items: list[dict[str, Any]] = []
+
+
 def create_app(config: AppConfig | None = None) -> FastAPI:
     cfg = config or AppConfig.load()
     app = FastAPI(title="信安竞赛·长城杯 AI 协同控制台", version="0.1.0")
 
     def get_svc() -> CcbService:
         return CcbService(cfg)
+
+    def _verify_hub_token(x_hub_token: str | None) -> None:
+        if cfg.hub_token and (x_hub_token or "").strip() != cfg.hub_token:
+            raise HTTPException(status_code=403, detail="队内 Hub 口令 (CCB_HUB_TOKEN) 不正确。")
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
@@ -66,6 +134,15 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         try:
             stats = svc.get_stats(race_id=race_id)
             stats["root_dir"] = str(cfg.root_dir)
+            stats["hub_server"] = {
+                "host": cfg.panel_host,
+                "port": cfg.panel_port,
+                "lan_enabled": cfg.panel_host in ("0.0.0.0", "::"),
+                "lan_ips": get_local_lan_ips(),
+                "token_required": bool(cfg.hub_token),
+                "client_hub_url": cfg.hub_url or None,
+                "machine_name": cfg.machine_name or None,
+            }
             return stats
         finally:
             svc.close()
@@ -223,6 +300,229 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             return svc.export_reasoning_logs()
         except CcbError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            svc.close()
+
+    # ---- LAN Team Hub Coordination Endpoints (Multi-PC Zero-Collision) ----
+
+    @app.get("/api/hub/info")
+    def api_hub_info(x_hub_token: str | None = Header(None)) -> dict[str, Any]:
+        _verify_hub_token(x_hub_token)
+        svc = get_svc()
+        try:
+            rid = svc.get_active_race_id()
+            race = svc.db.get_race(rid) if rid else None
+            w = svc.list_workers()
+            return {
+                "ok": True,
+                "event_id": svc.db.get_meta("event_id") or cfg.event_id,
+                "event_name": svc.db.get_meta("event_name") or "信安竞赛·长城杯",
+                "active_race_id": rid,
+                "active_race_name": (race or {}).get("name") or rid,
+                "active_workers_count": w["active_workers_count"],
+                "reasoning_logs_count": svc.db.count_reasoning_logs(race_id=rid),
+            }
+        finally:
+            svc.close()
+
+    @app.get("/api/hub/workers")
+    def api_hub_workers(x_hub_token: str | None = Header(None)) -> dict[str, Any]:
+        _verify_hub_token(x_hub_token)
+        svc = get_svc()
+        try:
+            return svc.list_workers()
+        finally:
+            svc.close()
+
+    @app.post("/api/hub/sync-snapshot")
+    def api_hub_sync_snapshot(req: HubSnapshotRequest, x_hub_token: str | None = Header(None)) -> dict[str, Any]:
+        _verify_hub_token(x_hub_token)
+        svc = get_svc()
+        try:
+            if req.race_id:
+                svc.use_race(req.race_id, name=req.race_name or None)
+            count = 0
+            for it in req.items:
+                cid = str(it.get("id") or "").strip()
+                if not cid:
+                    continue
+                svc.db.upsert_challenge_summary(
+                    challenge_id=cid,
+                    race_id=req.race_id,
+                    title=str(it.get("title") or cid),
+                    category=str(it.get("category") or "Unknown"),
+                    score=float(it.get("score") or 0),
+                    solves_count=int(it.get("solves_count") or 0),
+                    online=bool(it.get("online", True)),
+                    with_scene=bool(it.get("with_scene", False)),
+                    remote_solved=bool(it.get("remote_solved", False)),
+                )
+                count += 1
+            return {"ok": True, "synced": count}
+        finally:
+            svc.close()
+
+    @app.post("/api/hub/claim")
+    def api_hub_claim(req: HubClaimRequest, x_hub_token: str | None = Header(None)) -> dict[str, Any]:
+        _verify_hub_token(x_hub_token)
+        svc = get_svc()
+        try:
+            svc.reconcile_idle()
+            rid = req.race_id or svc.get_active_race_id()
+            if not rid:
+                raise HTTPException(status_code=400, detail="队长主机尚未选择赛项，请先在队长机执行 ccb sync。")
+            claimed = svc.db.atomic_claim_next(
+                race_id=rid,
+                worker_id=req.worker_id,
+                category=req.category,
+                offline_only=req.offline_only,
+                include_paused=req.include_paused,
+                only_deferred=req.only_deferred,
+                min_solves=req.min_solves,
+            )
+            if claimed is None:
+                return {"claimed": None, "race_id": rid, "message": "全队待做队列中暂无符合条件的未认领题目。"}
+            svc.db.log_event(
+                "start",
+                f"[Hub -> {req.worker_id}] 分配题目 {claimed['title']} ({claimed['category']})",
+                race_id=rid,
+                challenge_id=claimed["id"],
+            )
+            return {"claimed": svc._serialize_challenge(claimed), "race_id": rid}
+        finally:
+            svc.close()
+
+    @app.post("/api/hub/report")
+    def api_hub_report(req: HubReportRequest, x_hub_token: str | None = Header(None)) -> dict[str, Any]:
+        _verify_hub_token(x_hub_token)
+        svc = get_svc()
+        try:
+            existing = svc.db.get_challenge(req.challenge_id)
+            if existing is None:
+                svc.db.upsert_challenge_summary(
+                    challenge_id=req.challenge_id,
+                    race_id=req.race_id,
+                    title=req.title or req.challenge_id,
+                    category=req.category or "Unknown",
+                    score=float(req.score or 0),
+                    with_scene=bool(req.with_scene),
+                    remote_solved=bool(req.remote_solved),
+                )
+            fields: dict[str, Any] = {"status": req.status}
+            if req.worker_id is not None:
+                fields["worker_id"] = req.worker_id
+            elif req.status == "todo":
+                fields["worker_id"] = None
+            if req.with_scene is not None:
+                fields["with_scene"] = 1 if req.with_scene else 0
+            if req.remote_solved is not None:
+                fields["remote_solved"] = 1 if req.remote_solved else 0
+            if req.solve_source is not None:
+                fields["solve_source"] = req.solve_source
+            if req.wrong_attempts is not None:
+                fields["wrong_attempts"] = req.wrong_attempts
+            if req.skip_reason is not None:
+                fields["skip_reason"] = req.skip_reason
+            elif req.status == "todo":
+                fields["skip_reason"] = None
+            if req.accumulated_sec is not None:
+                fields["accumulated_sec"] = req.accumulated_sec
+            if req.status != "in_progress":
+                fields["active_session_start"] = None
+            if req.status == "solved":
+                import time as _t
+
+                fields["solved_at"] = _t.time()
+            svc.db.update_challenge_fields(req.challenge_id, **fields)
+            if req.status in ("solved", "deferred", "given_up", "skipped"):
+                svc.db.log_event(
+                    "submit_ok" if req.status == "solved" else ("defer" if req.status == "deferred" else req.status),
+                    f"[Hub <- {req.worker_id or 'teammate'}] {req.title or req.challenge_id[:8]} -> {req.status}"
+                    + (f" ({req.skip_reason})" if req.skip_reason else ""),
+                    race_id=req.race_id,
+                    challenge_id=req.challenge_id,
+                )
+            return {"ok": True}
+        finally:
+            svc.close()
+
+    @app.post("/api/hub/scene/acquire")
+    def api_hub_scene_acquire(req: HubSceneAcquireRequest, x_hub_token: str | None = Header(None)) -> dict[str, Any]:
+        _verify_hub_token(x_hub_token)
+        svc = get_svc()
+        try:
+            cur = svc.db.get_active_scene()
+            if cur and cur["challenge_id"] != req.challenge_id:
+                owner = cur.get("worker_id") or cur.get("challenge_worker_id") or "default"
+                if not req.force and owner != req.worker_id:
+                    raise HTTPException(
+                        status_code=409,
+                        detail={
+                            "message": f"全队动态靶机正被 `{owner}` 用于题目 `{cur.get('challenge_title')}`",
+                            "active_scene": svc._serialize_scene(cur),
+                        },
+                    )
+            svc.db.set_active_scene(
+                race_id=req.race_id,
+                challenge_id=req.challenge_id,
+                target_url=None,
+                domains=[],
+                raw_info="启动中...",
+                started_at=None,
+                expires_at=None,
+                worker_id=req.worker_id,
+            )
+            return {"acquired": True}
+        finally:
+            svc.close()
+
+    @app.post("/api/hub/scene/update")
+    def api_hub_scene_update(req: HubSceneUpdateRequest, x_hub_token: str | None = Header(None)) -> dict[str, Any]:
+        _verify_hub_token(x_hub_token)
+        svc = get_svc()
+        try:
+            import time as _t
+
+            svc.db.set_active_scene(
+                race_id=req.race_id,
+                challenge_id=req.challenge_id,
+                target_url=req.target_url,
+                domains=req.domains,
+                raw_info=req.raw_info,
+                started_at=_t.time(),
+                expires_at=req.expires_at,
+                worker_id=req.worker_id,
+            )
+            return {"ok": True}
+        finally:
+            svc.close()
+
+    @app.post("/api/hub/scene/release")
+    def api_hub_scene_release(req: HubSceneReleaseRequest, x_hub_token: str | None = Header(None)) -> dict[str, Any]:
+        _verify_hub_token(x_hub_token)
+        svc = get_svc()
+        try:
+            svc.db.clear_active_scene(req.challenge_id)
+            return {"released": True}
+        finally:
+            svc.close()
+
+    @app.post("/api/hub/log")
+    def api_hub_log(req: HubLogRequest, x_hub_token: str | None = Header(None)) -> dict[str, Any]:
+        _verify_hub_token(x_hub_token)
+        svc = get_svc()
+        try:
+            res = svc.add_reasoning_log(
+                challenge_id=req.challenge_id,
+                stage=req.stage,
+                summary=req.summary,
+                content=req.content,
+                worker_id=req.worker_id,
+                artifacts=req.artifacts,
+                race_id=req.race_id,
+                forward_to_hub=False,
+            )
+            return res
         finally:
             svc.close()
 

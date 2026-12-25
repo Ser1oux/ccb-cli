@@ -21,27 +21,32 @@ def _port_in_use(host: str, port: int) -> bool:
 
 
 def main() -> None:
+    import sys
+
     cfg = AppConfig.load()
     cfg.ensure_dirs()
-    host = "127.0.0.1"
+    if "--lan" in sys.argv:
+        cfg.panel_host = "0.0.0.0"
+    host = cfg.panel_host
     port = cfg.panel_port
-    url = f"http://{host}:{port}"
+    open_url = f"http://127.0.0.1:{port}"
     no_browser = os.environ.get("CCB_NO_BROWSER") == "1"
 
-    if _port_in_use(host, port):
-        print(f"长城杯进度面板已在运行: {url}")
+    if _port_in_use("127.0.0.1", port):
+        print(f"长城杯进度面板已在运行: {open_url}")
         if not no_browser:
-            webbrowser.open(url)
+            webbrowser.open(open_url)
         return
 
     if not no_browser:
         def _open() -> None:
             time.sleep(1.0)
-            webbrowser.open(url)
+            webbrowser.open(open_url)
 
         threading.Thread(target=_open, daemon=True).start()
 
-    print(f"信安竞赛·长城杯进度面板运行中: {url}（数据目录: {cfg.root_dir}）")
+    mode_str = "【局域网队长主机 Hub 模式 0.0.0.0】" if host in ("0.0.0.0", "::") else "【单机模式】"
+    print(f"信安竞赛·长城杯进度面板运行中 {mode_str}: {open_url}（数据目录: {cfg.root_dir}）")
     uvicorn.run(create_app(cfg), host=host, port=port, log_level="warning")
 
 

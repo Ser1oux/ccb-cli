@@ -27,10 +27,12 @@ app = typer.Typer(
 auth_app = typer.Typer(help="管理 ccb.xctf.org.cn 浏览器会话凭据（不绕过验证码，由选手本人登录后导入）")
 race_app = typer.Typer(help="发现、切换赛项并同步官方赛事公告")
 env_app = typer.Typer(help="管理动态靶机（启动 / 状态 / 销毁，支持多子代理保护锁）")
+hub_app = typer.Typer(help="局域网多机多 Agent 协同模式（连接队长主机防撞题、共享靶机锁、汇聚第 5 条推理日志）")
 
 app.add_typer(auth_app, name="auth")
 app.add_typer(race_app, name="race")
 app.add_typer(env_app, name="env")
+app.add_typer(hub_app, name="hub")
 
 console = Console()
 
@@ -126,6 +128,71 @@ def auth_logout_cmd(human: bool = typer.Option(False, "--human", "-H", help="人
         _emit("auth logout", res, human=human, human_render=lambda _: console.print("已清除本地凭据。"))
     except Exception as exc:
         _handle_error("auth logout", exc, human)
+    finally:
+        svc.close()
+
+
+# ---- hub (LAN Multi-PC Team Coordination) ----
+
+
+@hub_app.command("join")
+def hub_join_cmd(
+    hub_url: str = typer.Argument(..., help="队长主机面板地址，例如 http://192.168.1.20:8766"),
+    machine: str = typer.Option("", "--machine", "-m", help="本机标识（如 PC-2，默认自动取主机名）"),
+    token: str = typer.Option("", "--token", "-t", help="可选：队长机设置的队内口令 (CCB_HUB_TOKEN)"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """加入队长主机局域网 Hub：全队多台电脑多开 Agent 统一原子领题绝不撞题，同时各自使用队员本人账号。"""
+    svc = _get_service()
+    try:
+        res = svc.hub_join(hub_url, token=token, machine_name=machine)
+        _emit(
+            "hub join",
+            res,
+            human=human,
+            human_render=lambda d: console.print(
+                f"[green]已加入队长主机 Hub[/green] {d['hub_url']} | 本机名: {d['machine_name']} | "
+                f"当前赛项: {d['hub_info'].get('active_race_name')}"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("hub join", exc, human)
+    finally:
+        svc.close()
+
+
+@hub_app.command("status")
+def hub_status_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类可读输出")) -> None:
+    """查看当前是否连接到队长主机 Hub。"""
+    svc = _get_service()
+    try:
+        res = svc.hub_status()
+        _emit(
+            "hub status",
+            res,
+            ok=True,
+            human=human,
+            human_render=lambda d: console.print(
+                f"[green]已连接队长 Hub[/green] {d.get('hub_url')} (本机: {d.get('machine_name')})"
+                if d.get("connected")
+                else f"[yellow]{d.get('message') or d.get('error')}[/yellow]"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("hub status", exc, human)
+    finally:
+        svc.close()
+
+
+@hub_app.command("leave")
+def hub_leave_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类可读输出")) -> None:
+    """退出局域网多机 Hub 模式，切回单机模式。"""
+    svc = _get_service()
+    try:
+        res = svc.hub_leave()
+        _emit("hub leave", res, human=human, human_render=lambda _: console.print("已退出多机 Hub 模式。"))
+    except Exception as exc:
+        _handle_error("hub leave", exc, human)
     finally:
         svc.close()
 
@@ -696,17 +763,21 @@ def stats_cmd(
 
 @app.command("dashboard")
 def dashboard_cmd(
-    host: str = typer.Option("127.0.0.1", "--host", help="监听地址"),
+    host: str = typer.Option("127.0.0.1", "--host", help="监听地址（队长机多机协同传 0.0.0.0）"),
     port: int = typer.Option(8766, "--port", "-p", help="监听端口（默认 8766，避免与 BugkuPanel 8765 冲突）"),
+    lan: bool = typer.Option(False, "--lan", help="快捷开启局域网队长主机模式（等价于 --host 0.0.0.0）"),
     no_browser: bool = typer.Option(False, "--no-browser", help="不自动打开浏览器"),
 ) -> None:
-    """启动本地实时进度 Web 面板。"""
+    """启动本地实时进度 Web 面板（加 --lan 开启队长主机多机协同 Hub）。"""
     import uvicorn
 
     from .dashboard.app import create_app
 
     cfg = AppConfig.load()
-    url = f"http://{host}:{port}"
+    eff_host = "0.0.0.0" if lan else host
+    cfg.panel_host = eff_host
+    cfg.panel_port = port
+    url = f"http://127.0.0.1:{port}"
     if not no_browser:
         def _open() -> None:
             time.sleep(0.9)
@@ -714,8 +785,8 @@ def dashboard_cmd(
 
         threading.Thread(target=_open, daemon=True).start()
 
-    console.print(f"[bold green]信安竞赛·长城杯进度面板已启动[/bold green]: {url}")
-    uvicorn.run(create_app(cfg), host=host, port=port, log_level="warning")
+    console.print(f"[bold green]信安竞赛·长城杯进度面板已启动[/bold green]: {url} (bind={eff_host}:{port})")
+    uvicorn.run(create_app(cfg), host=eff_host, port=port, log_level="warning")
 
 
 def main() -> None:

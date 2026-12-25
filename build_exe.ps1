@@ -38,8 +38,22 @@ uv run pyinstaller --noconfirm --clean --onefile --console `
   --hidden-import uvicorn.lifespan.on `
   src/ccb_cli/panel_main.py
 
-# 3. Copy AGENTS.md and create universal AI Agent prompt file
+# 3. Copy AGENTS.md, create LAN Captain launcher, and create universal AI Agent prompt file
 Copy-Item -Force "AGENTS.md" (Join-Path $releaseDir "AGENTS.md")
+
+$lanBat = @"
+@echo off
+chcp 65001 >nul
+cd /d "%~dp0"
+set CCB_PANEL_HOST=0.0.0.0
+echo ============================================================
+echo   信安竞赛·长城杯 队长主机面板 (局域网多机零撞题 Hub 模式)
+echo   监听: 0.0.0.0:8766  (如弹出 Windows 防火墙请允许专用网络访问)
+echo ============================================================
+CcbPanel.exe --lan
+pause
+"@
+[System.IO.File]::WriteAllText((Join-Path $releaseDir "启动队长主机面板(局域网多机).bat"), $lanBat, [System.Text.UTF8Encoding]::new($false))
 
 @"
 请进入目录 $releaseDir ，先阅读其中的 AGENTS.md，然后作为主协调器使用 .\ccb.exe 协助我参加【信安竞赛·长城杯】并启动并行子代理协同解题。

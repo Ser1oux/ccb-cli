@@ -271,6 +271,7 @@
     <div class="toolbar">
       <select id="raceSelect" onchange="switchRace()" title="切换当前赛项" style="max-width:210px;"></select>
       <button class="sm" onclick="syncRaces()" title="从官网刷新赛项列表">刷新赛项</button>
+      <button id="btnHub" class="sm" onclick="toggleHubCard()" title="局域网多电脑多Agent防撞题联机">🌐 多机协同</button>
       <button id="btnAuth" class="account-btn" onclick="toggleAuthCard()">导入会话凭据</button>
       <button class="emerald" onclick="copyAgentPrompt()">✨ 复制协同提示词</button>
       <button class="violet" onclick="exportLogs()">📝 导出推理日志</button>
@@ -285,6 +286,24 @@
 </header>
 
 <div class="wrap">
+  <!-- LAN Multi-PC Team Hub Card -->
+  <div class="card" id="hubCard" style="display:none;border-color:rgba(16,185,129,0.45);">
+    <div class="card-head" style="margin-bottom:10px;">
+      <h2>🌐 局域网多机多 Agent 零撞题协同（队长主机 Hub）</h2>
+      <button class="sm ghost" onclick="document.getElementById('hubCard').style.display='none'">收起</button>
+    </div>
+    <div id="hubStatusLine" style="font-size:13px;color:var(--text-2);margin-bottom:10px;"></div>
+    <div style="font-size:12.5px;color:var(--muted);margin-bottom:8px;">
+      <strong>用法（3 台电脑 × 多 Agent 绝不撞题，且各机仍使用队员本人账号，符合第 1 条）：</strong><br/>
+      1. 队长机双击 <code>启动队长主机面板(局域网多机).bat</code>（或在终端运行 <code>.\CcbPanel.exe --lan</code>），如弹窗放行 Windows 局域网防火墙；<br/>
+      2. 其他队员电脑先导入<strong>该队员本人</strong>的浏览器 Cookie，再运行下方一键入队命令，即可和队长机共享全局防撞题队列、共享靶机锁、自动合并第 5 条推理日志！
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      <input type="text" id="hubJoinCmd" readonly style="flex:1;min-width:340px;font-family:monospace;font-size:12.5px;" />
+      <button class="emerald sm" onclick="copyHubJoinCmd()">复制队员入队命令</button>
+    </div>
+  </div>
+
   <!-- Compliance Auth Card -->
   <div class="card" id="authCard" style="display:none;border-color:rgba(56,189,248,0.45);">
     <div class="card-head" style="margin-bottom:10px;">
@@ -506,6 +525,16 @@ function toggleAuthCard() {
   const c = document.getElementById('authCard');
   c.style.display = c.style.display === 'block' ? 'none' : 'block';
 }
+function toggleHubCard() {
+  const c = document.getElementById('hubCard');
+  c.style.display = c.style.display === 'block' ? 'none' : 'block';
+}
+async function copyHubJoinCmd() {
+  const cmd = document.getElementById('hubJoinCmd').value;
+  if (!cmd) return;
+  try { await navigator.clipboard.writeText(cmd); showToast('已复制队员机入队命令！'); }
+  catch { window.prompt('复制以下命令到队员机终端执行：', cmd); }
+}
 function hideAuthCard() { document.getElementById('authCard').style.display = 'none'; }
 
 async function fetchOverview() {
@@ -535,6 +564,25 @@ async function fetchOverview() {
     btnAuth.className = 'danger';
     btnAuth.textContent = '🔐 导入会话凭据（未认证）';
   }
+
+  // LAN Hub Info
+  const hs = overviewData.hub_server || {};
+  const ips = hs.lan_ips || [];
+  const primaryIp = ips[0] || '队长机局域网IP';
+  const port = hs.port || 8766;
+  const hubBtn = document.getElementById('btnHub');
+  if (hs.lan_enabled) {
+    hubBtn.textContent = `🌐 队长Hub (${primaryIp})`;
+    hubBtn.style.borderColor = 'rgba(16,185,129,0.55)';
+    document.getElementById('hubStatusLine').innerHTML =
+      `<span style="color:var(--green);font-weight:700;">● 已开启局域网队长主机模式 (0.0.0.0:${port})</span> · 本机局域网 IP: <code class="mono">${esc(ips.join(', ') || '未检测到')}</code>${hs.token_required ? ' · 已启用队内口令保护' : ''}`;
+  } else {
+    hubBtn.textContent = '🌐 多机协同';
+    document.getElementById('hubStatusLine').innerHTML =
+      `<span style="color:var(--yellow);font-weight:700;">● 当前为本机模式 (127.0.0.1:${port})</span> · 若需多台电脑协同防撞题，请用 <code>启动队长主机面板(局域网多机).bat</code> 启动队长机（检测局域网 IP: <code class="mono">${esc(ips.join(', ') || '127.0.0.1')}</code>）`;
+  }
+  const tokPart = hs.token_required ? ' --token <队内口令>' : '';
+  document.getElementById('hubJoinCmd').value = `.\\ccb.exe hub join http://${primaryIp}:${port} --machine PC-2${tokPart}`;
 
   // Notices
   const notices = overviewData.notices || [];

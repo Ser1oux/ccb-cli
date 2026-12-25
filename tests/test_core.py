@@ -269,3 +269,87 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     r_exp = tc.post("/api/actions/export-log")
     assert r_exp.status_code == 200
     assert r_exp.json()["logs_count"] >= 2
+
+
+def test_multi_pc_lan_hub_zero_collision_and_log_aggregation(tmp_path: Path) -> None:
+    """Simulate 1 Captain Hub PC + 2 Teammate PCs each running multiple agents simultaneously."""
+    import httpx
+    from ccb_cli.hub_client import HubClient
+
+    # Captain PC setup with team token
+    cap_cfg = AppConfig.load(root_dir=tmp_path / "captain")
+    cap_cfg.hub_token = "team-secret-2026"
+    cap_svc = CcbService(cap_cfg, client=FakeCcbClient())  # type: ignore[arg-type]
+    cap_svc.use_race("race-team-01", name="团队正式初赛")
+    for i in range(4):
+        cap_svc.db.upsert_challenge_summary(
+            challenge_id=f"team-ch-{i}",
+            race_id="race-team-01",
+            title=f"Chal #{i}",
+            category="Crypto",
+            score=100,
+            solves_count=10 - i,
+            with_scene=(i == 3),
+        )
+    cap_svc.close()
+
+    hub_app = create_app(cap_cfg)
+
+    def _make_hub_client(machine: str) -> HubClient:
+        hc = HubClient("http://testserver", token="team-secret-2026", machine_name=machine)
+        hc._client.close()
+        hc._client = TestClient(hub_app)  # type: ignore[assignment]
+        return hc
+
+    # PC-2 and PC-3 each have their own isolated local DB & own FakeCcbClient (personal account!)
+    pc2_fake = FakeCcbClient()
+    pc2_fake.correct_flags["team-ch-0"] = "flag{pc2_solved}"
+    pc2_svc = CcbService(
+        AppConfig.load(root_dir=tmp_path / "pc2"),
+        client=pc2_fake,  # type: ignore[arg-type]
+        hub=_make_hub_client("PC-2"),
+    )
+    pc3_svc = CcbService(
+        AppConfig.load(root_dir=tmp_path / "pc3"),
+        client=FakeCcbClient(),  # type: ignore[arg-type]
+        hub=_make_hub_client("PC-3"),
+    )
+
+    # PC-2 claims offline challenge -> gets team-ch-0 as PC-2/sub-1
+    c2 = pc2_svc.claim_next_and_start(worker_id="sub-1", race_id="race-team-01", offline_only=True, download=False, start_env=False)
+    assert c2["challenge"]["id"] == "team-ch-0"
+    assert c2["worker_id"] == "PC-2/sub-1"
+
+    # PC-3 claims offline challenge using the SAME local worker name "sub-1" -> gets team-ch-1 as PC-3/sub-1 (ZERO collision!)
+    c3 = pc3_svc.claim_next_and_start(worker_id="sub-1", race_id="race-team-01", offline_only=True, download=False, start_env=False)
+    assert c3["challenge"]["id"] == "team-ch-1"
+    assert c3["worker_id"] == "PC-3/sub-1"
+
+    # Cross-PC scene lock: PC-2 acquires scene on team-ch-3; PC-3 trying to acquire without force gets SceneBusyError
+    pc2_svc.db.upsert_challenge_summary(challenge_id="team-ch-3", race_id="race-team-01", title="Chal #3", category="Web", with_scene=True)
+    pc3_svc.db.upsert_challenge_summary(challenge_id="team-ch-2", race_id="race-team-01", title="Chal #2", category="Web", with_scene=True)
+    sc = pc2_svc.env_start("team-ch-3", worker_id="sub-scene", poll_ready_sec=1)
+    assert sc["target_url"] == "http://10.0.0.1:8080"
+    try:
+        pc3_svc.env_start("team-ch-2", worker_id="sub-scene", wait_sec=0, poll_ready_sec=0)
+        assert False, "Expected cross-PC SceneBusyError"
+    except SceneBusyError:
+        pass
+
+    # PC-2 logs Rule-5 reasoning and submits correct flag -> Captain Hub sees solved + aggregated reasoning logs!
+    pc2_svc.add_reasoning_log(challenge_id="team-ch-0", worker_id="sub-1", stage="analysis", summary="PC2数学分析", content="因式分解恢复明文")
+    ok = pc2_svc.submit_flag("team-ch-0", "flag{pc2_solved}")
+    assert ok["correct"] is True
+
+    # Captain Hub exports merged team reasoning logs across PC-2 & PC-3!
+    cap_check = CcbService(cap_cfg, client=FakeCcbClient())  # type: ignore[arg-type]
+    hub_ch0 = cap_check.db.get_challenge("team-ch-0")
+    assert hub_ch0 is not None and hub_ch0["status"] == "solved"
+    exp = cap_check.export_reasoning_logs(race_id="race-team-01")
+    md_text = Path(exp["markdown_path"]).read_text(encoding="utf-8")
+    assert "PC-2/sub-1" in md_text and "PC-3/sub-1" in md_text and "PC2数学分析" in md_text
+
+    pc2_svc.close()
+    pc3_svc.close()
+    cap_check.close()
+
