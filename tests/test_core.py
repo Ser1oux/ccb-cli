@@ -299,7 +299,7 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     assert "writeup_path" in r_wu.json()
     ov = tc.get("/api/overview").json()
     assert "contest_window" in ov and "token_expiring_soon" in ov
-    assert ov.get("version") == "0.3.0"
+    assert ov.get("version") == "0.3.1"
 
 
 def test_multi_pc_lan_hub_zero_collision_and_log_aggregation(tmp_path: Path) -> None:
@@ -553,4 +553,27 @@ def test_builtin_zero_dep_ctf_toolkit(tmp_path: Path) -> None:
     assert any("flag{inline_hit}" in h for h in st["flag_hits"])
     assert len(st["carved_files"]) == 1
     assert (tmp_path / "polyglot_carved" / "extracted_0" / "secret.txt").read_text(encoding="utf-8") == "flag{carved_from_png}"
+
+    # 4. v0.3.1 dogfood upgrades: JS packer, PKCS#1 v1.5 unpad, multi-file ZIP no-FP, __MACOSX skip
+    from ccb_cli.recon import run_auto_recon
+
+    packed_js = "eval(function(p,a,c,k,e,d){return p}('0{1}',2,2,'ccb|js_ok'.split('|'),0,{}))"
+    assert decode_onion(packed_js)["found_flag"] is True
+    pkcs_raw = b"\x00\x02" + (b"\x22" * 16) + b"\x00" + b"ccb{pkcs1_ok}"
+    r_pad = attack_rsa(n=n_big, e=3, c=pow(int.from_bytes(pkcs_raw, "big"), 3, n_big))
+    assert r_pad["solved"] is True and r_pad["plaintext"]["text"] == "ccb{pkcs1_ok}"
+    mz = tmp_path / "multi.zip"
+    with zipfile.ZipFile(mz, "w") as zf:
+        zf.writestr("a.py", "print('ccb{zip_peek_ok}')")
+        zf.writestr("b.txt", "second")
+    assert inspect_binary_strings(mz)["embedded_zip_offsets"] == []
+    ws_r = tmp_path / "ws_r"
+    (ws_r / "__MACOSX").mkdir(parents=True)
+    (ws_r / "__MACOSX" / "._junk.py").write_bytes(b"\x00\x05\x16\x07junk")
+    (ws_r / "CHALLENGE.md").write_text("# ignored", encoding="utf-8")
+    (ws_r / "multi.zip").write_bytes(mz.read_bytes())
+    rc = run_auto_recon(ws_r)
+    assert all("__MACOSX" not in c["file"] and "CHALLENGE.md" not in c["file"] for c in rc["code_previews"])
+    assert any("a.py" in c["file"] for c in rc["code_previews"])
+    assert any("ccb{zip_peek_ok}" in h for h in rc["instant_hits"])
 

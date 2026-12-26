@@ -919,10 +919,11 @@ def kit_rsa_cmd(
     n2: Optional[str] = typer.Option(None, "--n2", help="共因子 GCD 攻击的第二模数 n2"),
     e2: Optional[str] = typer.Option(None, "--e2", help="共模攻击的第二公钥指数 e2"),
     c2: Optional[str] = typer.Option(None, "--c2", help="共模攻击的第二密文 c2"),
+    pem: Optional[Path] = typer.Option(None, "--pem", help="从 RSA PEM 公钥/私钥文件自动读取 n 和 e"),
     factordb: bool = typer.Option(False, "--factordb", help="本地未解出时联网查 FactorDB"),
     human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
 ) -> None:
-    """内置零依赖 10 合 1 RSA 自动攻击器（小指数/Wiener/Fermat/Pollard p-1/Rho/共模/共因子/FactorDB）。"""
+    """内置零依赖 10 合 1 RSA 自动攻击器（支持 --pem、自动剥离 PKCS#1 v1.5 填充与 FactorDB）。"""
     from .toolkit import _parse_int, attack_rsa
 
     try:
@@ -935,6 +936,7 @@ def kit_rsa_cmd(
             n2=_parse_int(n2),
             e2=_parse_int(e2),
             c2=_parse_int(c2),
+            pem_path=pem,
             use_factordb=factordb,
         )
 

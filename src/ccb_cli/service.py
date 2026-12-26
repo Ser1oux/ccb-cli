@@ -15,7 +15,7 @@ from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError, 
 from .config import AppConfig, DEFAULT_CONTEST_END, DEFAULT_CONTEST_START, load_auth_data
 from .db import Database
 from .hub_client import HubClient, load_hub_config, save_hub_config
-from .recon import detect_wsl_tools, get_category_playbook, run_auto_recon, sanitize_text
+from .recon import detect_wsl_tools, get_category_playbook, is_junk_path, run_auto_recon, sanitize_text
 
 
 CLOUD_DRIVE_HOSTS = (
@@ -944,9 +944,10 @@ class CcbService:
         existing_scripts: list[dict[str, Any]] = []
         script_exts = {".py", ".sh", ".js", ".ts", ".c", ".cpp", ".go", ".rb", ".sage", ".ps1"}
         for sp in sorted(ws.rglob("*")):
-            if sp.is_file() and sp.suffix.lower() in script_exts and not str(sp.relative_to(ws)).startswith("attachments"):
+            rel_sp = str(sp.relative_to(ws)).replace("\\", "/")
+            if sp.is_file() and sp.suffix.lower() in script_exts and not rel_sp.startswith("attachments") and not is_junk_path(rel_sp):
                 try:
-                    existing_scripts.append({"file": str(sp.relative_to(ws)).replace("\\", "/"), "size": sp.stat().st_size})
+                    existing_scripts.append({"file": rel_sp, "size": sp.stat().st_size})
                 except OSError:
                     pass
 
