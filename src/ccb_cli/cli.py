@@ -713,15 +713,44 @@ def env_start_cmd(
 
 @env_app.command("stop")
 def env_stop_cmd(
-    challenge_id: Optional[str] = typer.Argument(None, help="可选：题目 ID 或前缀（默认关闭当前活跃靶机）"),
+    challenge_id: Optional[str] = typer.Argument(None, help="可选：题目 ID 或前缀（默认关闭最近一个活跃靶机）"),
+    all_scenes: bool = typer.Option(False, "--all", help="一键销毁全部运行中动态靶机"),
     human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
 ) -> None:
-    """销毁当前活跃动态靶机。"""
+    """销毁活跃动态靶机（支持按题目 ID 单独销毁或 --all 全清）。"""
     svc = _get_service()
     try:
-        _emit("env stop", svc.env_stop(challenge_id), human=human)
+        _emit("env stop", svc.env_stop(challenge_id, all_scenes=all_scenes), human=human)
     except Exception as exc:
         _handle_error("env stop", exc, human)
+    finally:
+        svc.close()
+
+
+@env_app.command("limit")
+def env_limit_cmd(
+    value: Optional[str] = typer.Argument(None, help="设置同时运行靶机上限：auto（自动探测平台上限）或数字 1~6；省略则查看当前设置"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """查看或设置动态靶机并发上限（默认 auto 自动探测平台真实上限，撞上限自动锁死防撞）。"""
+    svc = _get_service()
+    try:
+        if value is None:
+            res = svc.env_limit()
+        elif value.strip().lower() == "auto":
+            res = svc.env_limit(mode="auto")
+        elif value.strip().isdigit():
+            res = svc.env_limit(mode="manual", max_scenes=int(value.strip()))
+        else:
+            raise CcbError("参数仅支持 `auto` 或数字 `1~6`。")
+        _emit(
+            "env limit",
+            res,
+            human=human,
+            human_render=lambda d: console.print(f"动态靶机上限策略: [bold]{d['label']}[/bold] (当前生效上限: {d['effective_limit']})"),
+        )
+    except Exception as exc:
+        _handle_error("env limit", exc, human)
     finally:
         svc.close()
 

@@ -287,8 +287,8 @@ class CcbService:
                         active_session_start=None,
                         updated_at=ts,
                     )
-                    cur_scene = self.db.get_active_scene()
-                    if cur_scene and cur_scene["challenge_id"] == ch["id"]:
+                    cur_scene = self.db.get_active_scene(challenge_id=ch["id"])
+                    if cur_scene:
                         self._stop_scene_for(ch["race_id"], ch["id"], reason="单题超时回收靶机")
                     self.db.log_event(
                         "defer",
@@ -951,8 +951,8 @@ class CcbService:
                 except OSError:
                     pass
 
-        cur_scene = self.db.get_active_scene()
-        scene_info = self._serialize_scene(cur_scene) if (cur_scene and cur_scene["challenge_id"] == cid) else None
+        cur_scene = self.db.get_active_scene(challenge_id=cid)
+        scene_info = self._serialize_scene(cur_scene) if cur_scene else None
         recon_report = run_auto_recon(ws, target_url=(scene_info or {}).get("target_url"))
         latest_notices = [
             {"title": n["title"], "content": n["content"], "created_time": n.get("created_time")}
@@ -1154,7 +1154,8 @@ class CcbService:
             return self.hub.workers()
         self.reconcile_idle()
         now = time.time()
-        active_scene = self.db.get_active_scene()
+        active_scenes = self.db.list_active_scenes()
+        scene_cids = {s["challenge_id"] for s in active_scenes}
         workers = []
         for ch in self.db.get_in_progress_challenges():
             ser = self._serialize_challenge(ch, now=now)
@@ -1170,13 +1171,16 @@ class CcbService:
                     "elapsed_sec": ser["elapsed_sec"],
                     "elapsed_human": ser["elapsed_human"],
                     "workspace_path": ch["workspace_path"],
-                    "holds_scene": bool(active_scene and active_scene["challenge_id"] == ch["id"]),
+                    "holds_scene": ch["id"] in scene_cids,
                 }
             )
+        ser_scenes = [self._serialize_scene(s) for s in active_scenes]
         return {
             "active_workers_count": len(workers),
             "workers": workers,
-            "active_scene": self._serialize_scene(active_scene) if active_scene else None,
+            "active_scene": ser_scenes[0] if ser_scenes else None,
+            "active_scenes": ser_scenes,
+            "scene_limit": self.db.get_scene_limit_config(),
         }
 
     # ---- Dynamic Scene Management ----
@@ -1201,30 +1205,76 @@ class CcbService:
             "expires_at": sc.get("expires_at"),
         }
 
+    @staticmethod
+    def _is_scene_limit_error(msg: str) -> bool:
+        low = (msg or "").lower()
+        keywords = (
+            "同时", "上限", "最多", "数量", "只能开", "已开启", "先关闭", "先销毁", "销毁已有",
+            "limit", "maximum", "too many", "exceed", "already running", "destroy", "quota", "running container",
+        )
+        return any(k in low for k in keywords)
+
+    @staticmethod
+    def _parse_explicit_scene_limit(msg: str) -> int | None:
+        m = re.search(r"(?:最多|只能|同时|上限|limit|max)[^\d]{0,8}(\d{1,2})\s*(?:个|台|套|scene|container|env)?", msg or "", re.I)
+        if m:
+            val = int(m.group(1))
+            if 1 <= val <= 8:
+                return val
+        return None
+
+    def env_limit(self, *, mode: str | None = None, max_scenes: int | None = None) -> dict[str, Any]:
+        """Query or update dynamic multi-scene concurrency limit (`auto` or manual `1..8`)."""
+        if mode is None and max_scenes is None:
+            return self.db.get_scene_limit_config()
+        if mode == "auto" and max_scenes is None:
+            cfg = self.db.set_scene_limit_config(mode="auto", clear_discovered=True)
+            self.db.log_event("env_limit", f"动态靶机上限已切换为：{cfg['label']}")
+            return cfg
+        eff_mode = mode or "manual"
+        cfg = self.db.set_scene_limit_config(
+            mode=eff_mode,
+            max_scenes=max_scenes,
+            discovered=False if eff_mode == "manual" else None,
+            reason="用户手动设定" if eff_mode == "manual" else None,
+        )
+        self.db.log_event("env_limit", f"动态靶机上限已更新为：{cfg['label']}")
+        return cfg
+
     def env_status(self) -> dict[str, Any]:
-        sc = self.db.get_active_scene()
-        if not sc:
-            return {"active": False, "scene": None}
-        # Refresh dynamic connection details if missing target_url
-        if not sc.get("target_url"):
-            try:
-                conn_data = self.client.get_scene_connection(sc["race_id"], sc["challenge_id"])
-                target_url, domains, expires_at = _extract_scene_domains(conn_data)
-                if target_url or domains:
-                    self.db.set_active_scene(
-                        race_id=sc["race_id"],
-                        challenge_id=sc["challenge_id"],
-                        target_url=target_url,
-                        domains=domains,
-                        raw_info=json.dumps(conn_data, ensure_ascii=False)[:1000],
-                        started_at=sc["started_at"],
-                        expires_at=expires_at or sc["expires_at"],
-                        worker_id=sc.get("worker_id"),
-                    )
-                    sc = self.db.get_active_scene()
-            except CcbError:
-                pass
-        return {"active": sc is not None, "scene": self._serialize_scene(sc) if sc else None}
+        scenes = self.db.list_active_scenes()
+        lim = self.db.get_scene_limit_config()
+        if not scenes:
+            return {"active": False, "count": 0, "scene": None, "scenes": [], "scene_limit": lim}
+        refreshed: list[dict[str, Any]] = []
+        for sc in scenes:
+            cur = sc
+            if not sc.get("target_url"):
+                try:
+                    conn_data = self.client.get_scene_connection(sc["race_id"], sc["challenge_id"])
+                    target_url, domains, expires_at = _extract_scene_domains(conn_data)
+                    if target_url or domains:
+                        self.db.set_active_scene(
+                            race_id=sc["race_id"],
+                            challenge_id=sc["challenge_id"],
+                            target_url=target_url,
+                            domains=domains,
+                            raw_info=json.dumps(conn_data, ensure_ascii=False)[:1000],
+                            started_at=sc["started_at"],
+                            expires_at=expires_at or sc["expires_at"],
+                            worker_id=sc.get("worker_id"),
+                        )
+                        cur = self.db.get_active_scene(challenge_id=sc["challenge_id"]) or sc
+                except CcbError:
+                    pass
+            refreshed.append(self._serialize_scene(cur))
+        return {
+            "active": bool(refreshed),
+            "count": len(refreshed),
+            "scene": refreshed[0] if refreshed else None,
+            "scenes": refreshed,
+            "scene_limit": lim,
+        }
 
     def env_start(
         self,
@@ -1251,21 +1301,66 @@ class CcbService:
                         raise
                     time.sleep(2.0)
                     continue
-            cur = self.db.get_active_scene()
-            if cur is None or cur["challenge_id"] == cid:
+
+            lim = self.db.get_scene_limit_config()
+            cap = int(lim["effective_limit"])
+            active_scenes = self.db.list_active_scenes()
+            # Already running for this challenge -> reuse
+            if any(s["challenge_id"] == cid for s in active_scenes):
                 break
-            owner = cur.get("worker_id") or cur.get("challenge_worker_id") or "default"
-            if force or owner == q_worker:
-                self._stop_scene_for(cur["race_id"], cur["challenge_id"], reason=f"切换至题目 {ch['title']}")
+            # Same worker switching to a new challenge -> stop that worker's previous scene first
+            own_prev = [s for s in active_scenes if (s.get("worker_id") or s.get("challenge_worker_id")) == q_worker]
+            if own_prev:
+                for prev in own_prev:
+                    self._stop_scene_for(prev["race_id"], prev["challenge_id"], reason=f"[{q_worker}] 切换至题目 {ch['title']}")
+                active_scenes = self.db.list_active_scenes()
+            if len(active_scenes) < cap:
+                break
+            if force and active_scenes:
+                victim = active_scenes[0]
+                self._stop_scene_for(victim["race_id"], victim["challenge_id"], reason=f"强制腾位给题目 {ch['title']}")
                 break
             if time.time() >= deadline:
+                holders = ", ".join(f"{s.get('worker_id') or '?'}({s.get('challenge_title') or s['challenge_id'][:6]})" for s in active_scenes[:4])
                 raise SceneBusyError(
-                    f"全局动态靶机正被 worker `{owner}` 用于题目 `{cur.get('challenge_title')}`，请等待释放或传 --force。",
-                    active_scene=self._serialize_scene(cur),
+                    f"动态靶机池已满 ({len(active_scenes)}/{cap}，{lim['label']})，当前占用：{holders}。请先切离线题、等待释放或传 --force。",
+                    active_scene=self._serialize_scene(active_scenes[0]),
                 )
             time.sleep(2.0)
 
-        start_res = self.client.start_scene(rid, cid)
+        try:
+            start_res = self.client.start_scene(rid, cid)
+        except CcbError as exc:
+            err_msg = str(exc)
+            active_now = self.db.list_active_scenes()
+            lim_now = self.db.get_scene_limit_config()
+            if self._is_scene_limit_error(err_msg) or (len(active_now) >= 1 and ("环境" in err_msg or "靶机" in err_msg or "scene" in err_msg.lower())):
+                if lim_now["mode"] == "auto":
+                    explicit = self._parse_explicit_scene_limit(err_msg)
+                    learned = explicit if explicit is not None else max(1, len(active_now))
+                    self.db.set_scene_limit_config(
+                        mode="auto",
+                        max_scenes=learned,
+                        discovered=True,
+                        reason=err_msg[:140],
+                    )
+                    self.db.log_event(
+                        "env_limit",
+                        f"🎯 自动探测到平台同时开启靶机上限为 {learned} 个（平台提示：{err_msg[:100]}），已自动锁定防撞！",
+                        race_id=rid,
+                        challenge_id=cid,
+                    )
+                if self.hub is not None:
+                    try:
+                        self.hub.scene_release(challenge_id=cid)
+                    except Exception:
+                        pass
+                raise SceneBusyError(
+                    f"平台返回靶机数量上限提示（已自动锁定上限）：{err_msg}",
+                    active_scene=self._serialize_scene(active_now[0]) if active_now else None,
+                ) from exc
+            raise
+
         # Poll dynamic connection endpoint briefly until domains appear
         target_url: str | None = None
         domains: list[dict[str, Any]] = []
@@ -1316,9 +1411,12 @@ class CcbService:
             challenge_id=cid,
             now=now,
         )
-        fresh = self.db.get_active_scene()
+        fresh = self.db.get_active_scene(challenge_id=cid)
         assert fresh is not None
-        return self._serialize_scene(fresh)
+        out = self._serialize_scene(fresh)
+        out["active_scenes_count"] = len(self.db.list_active_scenes())
+        out["scene_limit"] = self.db.get_scene_limit_config()
+        return out
 
     def _stop_scene_for(self, race_id: str, challenge_id: str, reason: str = "") -> dict[str, Any]:
         msg = "已清理本地靶机记录"
@@ -1341,24 +1439,31 @@ class CcbService:
         )
         return {"stopped": True, "challenge_id": challenge_id, "message": msg}
 
-    def env_stop(self, id_or_prefix: str | None = None) -> dict[str, Any]:
-        sc = self.db.get_active_scene()
+    def env_stop(self, id_or_prefix: str | None = None, *, all_scenes: bool = False) -> dict[str, Any]:
+        if all_scenes:
+            scenes = self.db.list_active_scenes()
+            if not scenes:
+                return {"stopped": False, "stopped_count": 0, "message": "当前无运行中靶机"}
+            results = [self._stop_scene_for(s["race_id"], s["challenge_id"], reason="一键销毁全部靶机") for s in scenes]
+            return {"stopped": True, "stopped_count": len(results), "results": results}
         if id_or_prefix:
             ch = self._resolve_ch(id_or_prefix)
             return self._stop_scene_for(ch["race_id"], ch["id"], reason="手动关闭靶机")
+        sc = self.db.get_active_scene()
         if not sc:
             return {"stopped": False, "message": "当前无运行中靶机"}
         return self._stop_scene_for(sc["race_id"], sc["challenge_id"], reason="手动关闭靶机")
 
     def env_extend(self, id_or_prefix: str | None = None) -> dict[str, Any]:
-        sc = self.db.get_active_scene()
         if id_or_prefix:
             ch = self._resolve_ch(id_or_prefix)
             rid, cid, title = ch["race_id"], ch["id"], ch["title"]
-        elif sc:
-            rid, cid, title = sc["race_id"], sc["challenge_id"], sc.get("challenge_title") or sc["challenge_id"][:8]
+            sc = self.db.get_active_scene(challenge_id=cid)
         else:
-            raise CcbError("当前无运行中靶机可延时。")
+            sc = self.db.get_active_scene()
+            if not sc:
+                raise CcbError("当前无运行中靶机可延时。")
+            rid, cid, title = sc["race_id"], sc["challenge_id"], sc.get("challenge_title") or sc["challenge_id"][:8]
 
         res = self.client.extend_scene(rid, cid)
         # Refresh dynamic connection to read updated recycle / expires_at
@@ -1410,7 +1515,7 @@ class CcbService:
             except Exception:
                 pass
         self.db.log_event("env_extend", f"已延长动态靶机寿命：{title}", race_id=rid, challenge_id=cid)
-        fresh = self.db.get_active_scene()
+        fresh = self.db.get_active_scene(challenge_id=cid)
         return {"extended": True, "scene": self._serialize_scene(fresh) if fresh else None, "raw": res}
 
     # ---- Pause / Resume / Defer / Giveup / Reset ----
@@ -1465,8 +1570,8 @@ class CcbService:
         )
         fresh = self.db.get_challenge(ch["id"]) or ch
         self._report_to_hub(fresh)
-        cur_scene = self.db.get_active_scene()
-        stopped = self._stop_scene_for(ch["race_id"], ch["id"], reason="暂缓攻坚回收靶机") if (cur_scene and cur_scene["challenge_id"] == ch["id"]) else None
+        cur_scene = self.db.get_active_scene(challenge_id=ch["id"])
+        stopped = self._stop_scene_for(ch["race_id"], ch["id"], reason="暂缓攻坚回收靶机") if cur_scene else None
         self.db.log_event("defer", f"移入暂缓攻坚 {ch['title']}：{eff_reason}", race_id=ch["race_id"], challenge_id=ch["id"], now=now)
         self.add_reasoning_log(
             challenge_id=ch["id"],
@@ -1499,8 +1604,8 @@ class CcbService:
         )
         fresh = self.db.get_challenge(ch["id"]) or ch
         self._report_to_hub(fresh)
-        cur_scene = self.db.get_active_scene()
-        stopped = self._stop_scene_for(ch["race_id"], ch["id"], reason="放弃题目回收靶机") if (cur_scene and cur_scene["challenge_id"] == ch["id"]) else None
+        cur_scene = self.db.get_active_scene(challenge_id=ch["id"])
+        stopped = self._stop_scene_for(ch["race_id"], ch["id"], reason="放弃题目回收靶机") if cur_scene else None
         self.db.log_event("giveup", f"放弃题目 {ch['title']}：{eff_reason}", race_id=ch["race_id"], challenge_id=ch["id"], now=now)
         return {"given_up": True, "stopped_scene": stopped, "challenge": self._serialize_challenge(fresh, now=now)}
 
@@ -1616,8 +1721,8 @@ class CcbService:
             )
             fresh_ok = self.db.get_challenge(cid) or ch
             self._report_to_hub(fresh_ok)
-            cur_scene = self.db.get_active_scene()
-            stopped = self._stop_scene_for(rid, cid, reason="解题成功回收靶机") if (cur_scene and cur_scene["challenge_id"] == cid) else None
+            cur_scene = self.db.get_active_scene(challenge_id=cid)
+            stopped = self._stop_scene_for(rid, cid, reason="解题成功回收靶机") if cur_scene else None
             self.db.log_event(
                 "submit_ok",
                 f"题目 {ch['title']} Flag 正确！得分 {score_awarded or ch['score']}，耗时 {format_duration(new_acc)}",
@@ -1662,8 +1767,8 @@ class CcbService:
             )
             fresh_w = self.db.get_challenge(cid) or ch
             self._report_to_hub(fresh_w)
-            cur_scene = self.db.get_active_scene()
-            if cur_scene and cur_scene["challenge_id"] == cid:
+            cur_scene = self.db.get_active_scene(challenge_id=cid)
+            if cur_scene:
                 stopped = self._stop_scene_for(rid, cid, reason="错误超限回收靶机")
             self.db.log_event("auto_skip", f"题目 {ch['title']} {reason}", race_id=rid, challenge_id=cid, now=now)
         else:
@@ -2206,6 +2311,8 @@ class CcbService:
             },
             "current_challenges": in_progress_list,
             "active_scene": scene_state["scene"] if scene_state["active"] else None,
+            "active_scenes": scene_state.get("scenes") or [],
+            "scene_limit": scene_state.get("scene_limit"),
             "by_category": cat_list,
         }
 

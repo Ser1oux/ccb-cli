@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from ccb_cli.ccb_client import SceneBusyError, decode_jwt_payload, parse_browser_credentials
+from ccb_cli.ccb_client import CcbError, SceneBusyError, decode_jwt_payload, parse_browser_credentials
 from ccb_cli.config import AppConfig
 from ccb_cli.dashboard.app import create_app
 from ccb_cli.service import CcbService
@@ -172,12 +172,32 @@ def test_full_lifecycle_guardrails_and_rule5_logs(tmp_path: Path) -> None:
     st_web = svc.start_challenge("chk-web-001", worker_id="sub-scene", download=False, start_env=True)
     assert st_web["scene"]["target_url"] == "http://10.0.0.1:8080"
 
-    # Another worker trying to steal active scene without force must get SceneBusyError
+    # Manual limit=1 enforces strict single-scene lock -> another worker gets SceneBusyError
+    svc.env_limit(mode="manual", max_scenes=1)
     try:
         svc.env_start("chk-crypto-001", worker_id="sub-2", wait_sec=0)
         assert False, "Expected SceneBusyError"
     except SceneBusyError:
         pass
+
+    # Auto-discovery mode allows concurrent scenes and learns real platform limit on error!
+    svc.env_limit(mode="auto")
+    orig_start = fake.start_scene
+
+    def _limited_start(rid: str, cid: str) -> dict[str, Any]:
+        if cid == "chk-crypto-001":
+            raise CcbError("每个账号同时最多只能开启 1 个动态靶机，请先销毁已有环境")
+        return orig_start(rid, cid)
+
+    fake.start_scene = _limited_start  # type: ignore[method-assign]
+    try:
+        svc.env_start("chk-crypto-001", worker_id="sub-2", wait_sec=0)
+        assert False, "Expected auto-discovered SceneBusyError"
+    except SceneBusyError:
+        pass
+    fake.start_scene = orig_start  # type: ignore[method-assign]
+    lim_after = svc.env_limit()
+    assert lim_after["discovered"] is True and lim_after["effective_limit"] == 1
 
     # Extend active scene & verify updated recycle lifetime
     ext_res = svc.env_extend("chk-web-001")
@@ -299,7 +319,11 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     assert "writeup_path" in r_wu.json()
     ov = tc.get("/api/overview").json()
     assert "contest_window" in ov and "token_expiring_soon" in ov
-    assert ov.get("version") == "0.3.2"
+    assert ov.get("version") == "0.3.3"
+    assert ov.get("scene_limit", {}).get("mode") == "auto"
+    r_lim = tc.post("/api/actions/env/limit", json={"mode": "manual", "max_scenes": 2})
+    assert r_lim.status_code == 200 and r_lim.json()["effective_limit"] == 2
+    tc.post("/api/actions/env/limit", json={"mode": "auto"})
     sc = ov.get("scaling")
     assert sc is not None and sc["min_per_agent"] >= 4
     assert all(lane["recommended_now"] >= 4 for lane in sc["lanes"].values())
@@ -361,7 +385,10 @@ def test_multi_pc_lan_hub_zero_collision_and_log_aggregation(tmp_path: Path) -> 
     assert c3["challenge"]["id"] == "team-ch-1"
     assert c3["worker_id"] == "PC-3/sub-1"
 
-    # Cross-PC scene lock: PC-2 acquires scene on team-ch-3; PC-3 trying to acquire without force gets SceneBusyError
+    # Cross-PC multi-scene pool + limit=1 enforcement on Captain Hub
+    cap_svc2 = CcbService(cap_cfg, client=FakeCcbClient())  # type: ignore[arg-type]
+    cap_svc2.env_limit(mode="manual", max_scenes=1)
+    cap_svc2.close()
     pc2_svc.db.upsert_challenge_summary(challenge_id="team-ch-3", race_id="race-team-01", title="Chal #3", category="Web", with_scene=True)
     pc3_svc.db.upsert_challenge_summary(challenge_id="team-ch-2", race_id="race-team-01", title="Chal #2", category="Web", with_scene=True)
     sc = pc2_svc.env_start("team-ch-3", worker_id="sub-scene", poll_ready_sec=1)
@@ -371,6 +398,12 @@ def test_multi_pc_lan_hub_zero_collision_and_log_aggregation(tmp_path: Path) -> 
         assert False, "Expected cross-PC SceneBusyError"
     except SceneBusyError:
         pass
+    # Raising Hub scene limit to 2 allows PC-2 and PC-3 to hold 2 scenes concurrently!
+    cap_svc3 = CcbService(cap_cfg, client=FakeCcbClient())  # type: ignore[arg-type]
+    cap_svc3.env_limit(mode="manual", max_scenes=2)
+    cap_svc3.close()
+    sc2 = pc3_svc.env_start("team-ch-2", worker_id="sub-scene", wait_sec=0, poll_ready_sec=1)
+    assert sc2["target_url"] == "http://10.0.0.1:8080"
 
     # PC-2 logs Rule-5 reasoning and submits correct flag -> Captain Hub sees solved + aggregated reasoning logs!
     pc2_svc.add_reasoning_log(challenge_id="team-ch-0", worker_id="sub-1", stage="analysis", summary="PC2数学分析", content="因式分解恢复明文")

@@ -84,6 +84,19 @@ CREATE TABLE IF NOT EXISTS active_scene (
     FOREIGN KEY (challenge_id) REFERENCES challenges(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS active_scenes (
+    challenge_id TEXT PRIMARY KEY,
+    race_id TEXT NOT NULL,
+    worker_id TEXT,
+    target_url TEXT,
+    domains_json TEXT,
+    raw_info TEXT,
+    started_at REAL,
+    expires_at REAL,
+    updated_at REAL NOT NULL,
+    FOREIGN KEY (challenge_id) REFERENCES challenges(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS attempts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     race_id TEXT NOT NULL,
@@ -189,6 +202,33 @@ class Database:
     def _init_schema(self) -> None:
         with self.connect() as conn:
             conn.executescript(SCHEMA_SQL)
+            # Migrate any legacy singleton active_scene row into multi-scene active_scenes
+            try:
+                old_rows = conn.execute("SELECT * FROM active_scene").fetchall()
+                for r in old_rows:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO active_scenes(
+                            challenge_id, race_id, worker_id, target_url, domains_json,
+                            raw_info, started_at, expires_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            r["challenge_id"],
+                            r["race_id"],
+                            r["worker_id"],
+                            r["target_url"],
+                            r["domains_json"],
+                            r["raw_info"],
+                            r["started_at"],
+                            r["expires_at"],
+                            r["updated_at"],
+                        ),
+                    )
+                if old_rows:
+                    conn.execute("DELETE FROM active_scene")
+            except sqlite3.OperationalError:
+                pass
 
     # ---- meta ----
 
@@ -681,17 +721,102 @@ class Database:
 
     # ---- active scene ----
 
-    def get_active_scene(self) -> dict[str, Any] | None:
+    # ---- multi-scene pool & dynamic platform limit ----
+
+    def get_scene_limit_config(self) -> dict[str, Any]:
+        mode = (self.get_meta("scene_limit_mode", "auto") or "auto").strip().lower()
+        if mode not in ("auto", "manual"):
+            mode = "auto"
+        raw_max = self.get_meta("scene_max_concurrent", "")
+        discovered = self.get_meta("scene_limit_discovered", "0") == "1"
+        reason = self.get_meta("scene_limit_reason", "") or ""
+        soft_probe_cap = 3
+        max_scenes: int | None = None
+        if raw_max and raw_max.isdigit():
+            max_scenes = max(1, min(8, int(raw_max)))
+        if mode == "manual":
+            effective = max_scenes if max_scenes is not None else 1
+            label = f"手动上限 {effective}"
+        elif discovered and max_scenes is not None:
+            effective = max_scenes
+            label = f"已自动探测上限 {effective}"
+        else:
+            effective = max_scenes if max_scenes is not None else soft_probe_cap
+            label = f"自动探测 (试探上限 {effective})"
+        return {
+            "mode": mode,
+            "max_scenes": max_scenes,
+            "effective_limit": effective,
+            "discovered": discovered,
+            "reason": reason,
+            "label": label,
+        }
+
+    def set_scene_limit_config(
+        self,
+        *,
+        mode: str | None = None,
+        max_scenes: int | None = None,
+        discovered: bool | None = None,
+        reason: str | None = None,
+        clear_discovered: bool = False,
+    ) -> dict[str, Any]:
+        if mode is not None:
+            self.set_meta("scene_limit_mode", "manual" if mode == "manual" else "auto")
+        if max_scenes is not None:
+            self.set_meta("scene_max_concurrent", str(max(1, min(8, int(max_scenes)))))
+        elif clear_discovered:
+            self.set_meta("scene_max_concurrent", "")
+        if clear_discovered:
+            self.set_meta("scene_limit_discovered", "0")
+            self.set_meta("scene_limit_reason", "")
+        elif discovered is not None:
+            self.set_meta("scene_limit_discovered", "1" if discovered else "0")
+        if reason is not None:
+            self.set_meta("scene_limit_reason", reason[:160])
+        return self.get_scene_limit_config()
+
+    def list_active_scenes(self, race_id: str | None = None) -> list[dict[str, Any]]:
+        where = "WHERE s.race_id = ?" if race_id else ""
+        params = [race_id] if race_id else []
         with self.connect() as conn:
-            row = conn.execute(
-                """
+            rows = conn.execute(
+                f"""
                 SELECT s.*, c.title AS challenge_title, c.category,
                        c.status AS challenge_status, c.worker_id AS challenge_worker_id
-                FROM active_scene s
+                FROM active_scenes s
                 JOIN challenges c ON c.id = s.challenge_id
-                WHERE s.singleton_id = 1
-                """
-            ).fetchone()
+                {where}
+                ORDER BY COALESCE(s.started_at, s.updated_at) ASC
+                """,
+                params,
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def get_active_scene(self, challenge_id: str | None = None) -> dict[str, Any] | None:
+        with self.connect() as conn:
+            if challenge_id is not None:
+                row = conn.execute(
+                    """
+                    SELECT s.*, c.title AS challenge_title, c.category,
+                           c.status AS challenge_status, c.worker_id AS challenge_worker_id
+                    FROM active_scenes s
+                    JOIN challenges c ON c.id = s.challenge_id
+                    WHERE s.challenge_id = ?
+                    """,
+                    (challenge_id,),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    """
+                    SELECT s.*, c.title AS challenge_title, c.category,
+                           c.status AS challenge_status, c.worker_id AS challenge_worker_id
+                    FROM active_scenes s
+                    JOIN challenges c ON c.id = s.challenge_id
+                    ORDER BY s.updated_at DESC
+                    LIMIT 1
+                    """
+                ).fetchone()
             return dict(row) if row else None
 
     def set_active_scene(
@@ -711,24 +836,23 @@ class Database:
         with self.connect() as conn:
             conn.execute(
                 """
-                INSERT INTO active_scene(
-                    singleton_id, race_id, challenge_id, worker_id,
+                INSERT INTO active_scenes(
+                    challenge_id, race_id, worker_id,
                     target_url, domains_json, raw_info, started_at, expires_at, updated_at
-                ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(singleton_id) DO UPDATE SET
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(challenge_id) DO UPDATE SET
                     race_id = excluded.race_id,
-                    challenge_id = excluded.challenge_id,
-                    worker_id = COALESCE(excluded.worker_id, active_scene.worker_id),
+                    worker_id = COALESCE(excluded.worker_id, active_scenes.worker_id),
                     target_url = excluded.target_url,
                     domains_json = excluded.domains_json,
                     raw_info = excluded.raw_info,
-                    started_at = excluded.started_at,
+                    started_at = COALESCE(excluded.started_at, active_scenes.started_at),
                     expires_at = excluded.expires_at,
                     updated_at = excluded.updated_at
                 """,
                 (
-                    race_id,
                     challenge_id,
+                    race_id,
                     worker_id,
                     target_url,
                     json.dumps(domains or [], ensure_ascii=False),
@@ -742,10 +866,10 @@ class Database:
     def clear_active_scene(self, challenge_id: str | None = None) -> None:
         with self.connect() as conn:
             if challenge_id is None:
-                conn.execute("DELETE FROM active_scene WHERE singleton_id = 1")
+                conn.execute("DELETE FROM active_scenes")
             else:
                 conn.execute(
-                    "DELETE FROM active_scene WHERE singleton_id = 1 AND challenge_id = ?",
+                    "DELETE FROM active_scenes WHERE challenge_id = ?",
                     (challenge_id,),
                 )
 

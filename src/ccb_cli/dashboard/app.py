@@ -94,6 +94,11 @@ class HubSceneAcquireRequest(BaseModel):
     force: bool = False
 
 
+class SceneLimitRequest(BaseModel):
+    mode: str = "auto"
+    max_scenes: int | None = None
+
+
 class HubSceneUpdateRequest(BaseModel):
     race_id: str
     challenge_id: str
@@ -404,20 +409,33 @@ def create_app(config: AppConfig | None = None, *, enable_background_radar: bool
             svc.close()
 
     @app.post("/api/actions/env/stop")
-    def api_stop_env() -> dict[str, Any]:
+    def api_stop_env(
+        challenge_id: str | None = Query(None),
+        all_scenes: bool = Query(False, alias="all"),
+    ) -> dict[str, Any]:
         svc = get_svc()
         try:
-            return svc.env_stop()
+            return svc.env_stop(challenge_id, all_scenes=all_scenes)
         except CcbError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
             svc.close()
 
     @app.post("/api/actions/env/extend")
-    def api_extend_env() -> dict[str, Any]:
+    def api_extend_env(challenge_id: str | None = Query(None)) -> dict[str, Any]:
         svc = get_svc()
         try:
-            return svc.env_extend()
+            return svc.env_extend(challenge_id)
+        except CcbError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            svc.close()
+
+    @app.post("/api/actions/env/limit")
+    def api_set_env_limit(req: SceneLimitRequest) -> dict[str, Any]:
+        svc = get_svc()
+        try:
+            return svc.env_limit(mode=req.mode, max_scenes=req.max_scenes)
         except CcbError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         finally:
@@ -612,17 +630,27 @@ def create_app(config: AppConfig | None = None, *, enable_background_radar: bool
         _verify_hub_token(x_hub_token)
         svc = get_svc()
         try:
-            cur = svc.db.get_active_scene()
-            if cur and cur["challenge_id"] != req.challenge_id:
-                owner = cur.get("worker_id") or cur.get("challenge_worker_id") or "default"
-                if not req.force and owner != req.worker_id:
-                    raise HTTPException(
-                        status_code=409,
-                        detail={
-                            "message": f"全队动态靶机正被 `{owner}` 用于题目 `{cur.get('challenge_title')}`",
-                            "active_scene": svc._serialize_scene(cur),
-                        },
-                    )
+            lim = svc.db.get_scene_limit_config()
+            cap = int(lim["effective_limit"])
+            active = svc.db.list_active_scenes()
+            already = [s for s in active if s["challenge_id"] == req.challenge_id]
+            if not already:
+                own_prev = [s for s in active if (s.get("worker_id") or s.get("challenge_worker_id")) == req.worker_id]
+                for p in own_prev:
+                    svc.db.clear_active_scene(p["challenge_id"])
+                active = svc.db.list_active_scenes()
+                if len(active) >= cap:
+                    if req.force and active:
+                        svc.db.clear_active_scene(active[0]["challenge_id"])
+                    else:
+                        holders = ", ".join(f"{s.get('worker_id') or '?'}({s.get('challenge_title') or s['challenge_id'][:6]})" for s in active[:4])
+                        raise HTTPException(
+                            status_code=409,
+                            detail={
+                                "message": f"全队动态靶机池已满 ({len(active)}/{cap}，{lim['label']})：{holders}",
+                                "active_scene": svc._serialize_scene(active[0]),
+                            },
+                        )
             svc.db.set_active_scene(
                 race_id=req.race_id,
                 challenge_id=req.challenge_id,
@@ -633,7 +661,7 @@ def create_app(config: AppConfig | None = None, *, enable_background_radar: bool
                 expires_at=None,
                 worker_id=req.worker_id,
             )
-            return {"acquired": True}
+            return {"acquired": True, "scene_limit": lim}
         finally:
             svc.close()
 

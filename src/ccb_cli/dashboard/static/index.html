@@ -925,19 +925,25 @@
       </div>
 
       <div class="card deck-card" id="activeSceneCard">
-        <div class="card-head" style="margin-bottom:10px;">
-          <h2>🐳 当前活跃动态靶机</h2>
-          <span class="scene-pill mono" id="sceneCountdown" style="display:none;">--:--</span>
+        <div class="card-head" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 id="sceneCardHeader" style="margin:0;">🐳 活跃动态靶机（0）</h2>
+            <span class="badge b-todo mono" id="sceneLimitBadge" style="font-size:11px;">自动探测</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <select id="sceneLimitSelect" onchange="changeSceneLimit()" title="设置同时允许运行的动态靶机上限（默认自动探测平台真实限制，撞上限自动锁死）" style="padding:4px 10px;font-size:11.5px;border-radius:999px;">
+              <option value="auto">🤖 自动探测上限</option>
+              <option value="1">上限 1 个靶机</option>
+              <option value="2">上限 2 个靶机</option>
+              <option value="3">上限 3 个靶机</option>
+              <option value="4">上限 4 个靶机</option>
+              <option value="6">上限 6 个靶机</option>
+            </select>
+            <button class="sm danger" id="btnStopAllScenes" style="display:none;" onclick="stopScene(null, true)">全清</button>
+          </div>
         </div>
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex:1;">
-          <div style="min-width:0;">
-            <div style="font-size:15px;font-weight:700;" id="sceneTitle">当前无运行中靶机</div>
-            <div class="mono" id="sceneTarget" style="font-size:12px;color:var(--muted);margin-top:4px;word-break:break-all;">开启 Web / PWN 靶机后自动展示访问地址、端口与凭据</div>
-          </div>
-          <div style="display:flex;gap:7px;flex-shrink:0;">
-            <button class="sm emerald" id="btnExtendScene" style="display:none;" onclick="extendScene()">延时</button>
-            <button class="sm danger" id="btnStopScene" style="display:none;" onclick="stopScene()">销毁靶机</button>
-          </div>
+        <div id="sceneListBox" class="active-list">
+          <div class="empty-deck"><span>当前无运行中靶机 · 自动探测平台多靶机上限，撞上限自动锁死并秒切离线</span></div>
         </div>
       </div>
     </div>
@@ -1024,7 +1030,7 @@
 <script>
 let overviewData = null;
 let currentStatusFilter = '';
-let liveState = { activeItems: [], fetchedAtMs: 0, sceneExpiresAt: null, contestStartMs: null, contestEndMs: null, tokenExpMs: null };
+let liveState = { activeItems: [], activeScenes: [], fetchedAtMs: 0, contestStartMs: null, contestEndMs: null, tokenExpMs: null };
 let prevTracker = { initialized: false, totalChallenges: 0, topNoticeId: null, tokenWarned: false };
 
 function applySavedTheme() {
@@ -1224,34 +1230,51 @@ async function fetchOverview() {
     curList.innerHTML = `<div class="empty-deck"><span>当前空闲 · 点击右侧按钮展开并复制三路专攻提示词即可开打</span><button class="sm emerald" onclick="togglePromptCard(true)">查看/复制提示词</button></div>`;
   }
 
-  // Scene
+  // Multi-Scene Pool & Auto-Discovered Limit
   const scCard = document.getElementById('activeSceneCard');
-  const sc = overviewData.active_scene;
-  if (sc) {
+  const scenes = overviewData.active_scenes || (overviewData.active_scene ? [overviewData.active_scene] : []);
+  const sLim = overviewData.scene_limit || { mode: 'auto', effective_limit: 3, discovered: false, label: '自动探测 (试探上限 3)' };
+  document.getElementById('sceneCardHeader').textContent = `🐳 活跃动态靶机（${scenes.length} / ${sLim.effective_limit}）`;
+  const limBadge = document.getElementById('sceneLimitBadge');
+  limBadge.textContent = sLim.label || '自动探测';
+  limBadge.title = sLim.reason ? `平台提示: ${sLim.reason}` : '默认自动探测平台真实上限，撞上限立即锁定防撞';
+  limBadge.className = sLim.discovered ? 'badge b-solved-cli mono' : 'badge b-todo mono';
+  const limSel = document.getElementById('sceneLimitSelect');
+  if (limSel && document.activeElement !== limSel) {
+    limSel.value = sLim.mode === 'manual' ? String(sLim.effective_limit) : 'auto';
+  }
+  document.getElementById('btnStopAllScenes').style.display = scenes.length > 1 ? 'inline-flex' : 'none';
+  liveState.activeScenes = scenes.map(s => ({ id: s.challenge_id, expiresAt: s.expires_at || null }));
+
+  const scBox = document.getElementById('sceneListBox');
+  if (scenes.length) {
     scCard.classList.add('scene-border');
-    liveState.sceneExpiresAt = sc.expires_at || null;
-    document.getElementById('sceneTitle').innerHTML = `${sc.worker_id ? `<span class="worker-badge mono">${esc(sc.worker_id)}</span>` : ''}${esc(sc.challenge_title || sc.challenge_id)}`;
-    const domHtml = (sc.domains && sc.domains.length)
-      ? sc.domains.map(d => {
-          const addr = d.url || d.address || '';
-          const cred = (d.username || d.password) ? ` (${d.username || ''}:${d.password || ''})` : '';
-          return addr.startsWith('http') ? `<a href="${esc(addr)}" target="_blank">${esc(addr)}</a>${esc(cred)}` : esc(addr + cred);
-        }).join(' | ')
-      : esc(sc.target_url || '启动中...');
-    document.getElementById('sceneTarget').innerHTML = domHtml;
-    const cd = document.getElementById('sceneCountdown');
-    if (sc.expires_at) { cd.style.display = 'inline-block'; cd.textContent = fmtDur(sc.expires_at - Date.now()/1000); }
-    else cd.style.display = 'none';
-    document.getElementById('btnExtendScene').style.display = 'inline-flex';
-    document.getElementById('btnStopScene').style.display = 'inline-flex';
+    scBox.innerHTML = scenes.map(sc => {
+      const domHtml = (sc.domains && sc.domains.length)
+        ? sc.domains.map(d => {
+            const addr = d.url || d.address || '';
+            const cred = (d.username || d.password) ? ` (${d.username || ''}:${d.password || ''})` : '';
+            return addr.startsWith('http') ? `<a href="${esc(addr)}" target="_blank">${esc(addr)}</a>${esc(cred)}` : esc(addr + cred);
+          }).join(' | ')
+        : esc(sc.target_url || '启动中...');
+      const cdHtml = sc.expires_at
+        ? `<span class="scene-pill mono" id="scene-cd-${esc(sc.challenge_id)}">${fmtDur(sc.expires_at - Date.now()/1000)}</span>`
+        : '';
+      return `<div class="active-row">
+        <div style="min-width:0;flex:1;">
+          <div style="font-size:13.5px;font-weight:700;">${sc.worker_id ? `<span class="worker-badge mono">${esc(sc.worker_id)}</span>` : ''}${esc(sc.challenge_title || sc.challenge_id)}</div>
+          <div class="mono" style="font-size:11.5px;color:var(--muted);margin-top:3px;word-break:break-all;">${domHtml}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+          ${cdHtml}
+          <button class="sm emerald" onclick="extendScene('${esc(sc.challenge_id)}')">延时</button>
+          <button class="sm danger" onclick="stopScene('${esc(sc.challenge_id)}', false)">销毁</button>
+        </div>
+      </div>`;
+    }).join('');
   } else {
     scCard.classList.remove('scene-border');
-    liveState.sceneExpiresAt = null;
-    document.getElementById('sceneTitle').textContent = '当前无运行中靶机';
-    document.getElementById('sceneTarget').textContent = '开启 Web / PWN 靶机后自动展示访问地址、端口与凭据';
-    document.getElementById('sceneCountdown').style.display = 'none';
-    document.getElementById('btnExtendScene').style.display = 'none';
-    document.getElementById('btnStopScene').style.display = 'none';
+    scBox.innerHTML = `<div class="empty-deck"><span>当前无运行中靶机 · ${esc(sLim.label)}（允许 Web/PWN 并发开靶机，撞平台上限自动锁死）</span></div>`;
   }
 
   // Categories
@@ -1401,12 +1424,27 @@ async function deferChal(id, defR) {
   await fetch(`/api/actions/defer/${id}`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ reason }) });
   showToast('已移入暂缓攻坚分区'); closeModal(); await refreshAll();
 }
-async function stopScene() { await fetch('/api/actions/env/stop', { method: 'POST' }); showToast('已发送销毁靶机指令'); await refreshAll(); }
-async function extendScene() {
-  const res = await fetch('/api/actions/env/extend', { method: 'POST' });
+async function stopScene(cid = null, all = false) {
+  const qs = all ? '?all=true' : (cid ? `?challenge_id=${encodeURIComponent(cid)}` : '');
+  await fetch(`/api/actions/env/stop${qs}`, { method: 'POST' });
+  showToast(all ? '已发送销毁全部靶机指令' : '已发送销毁靶机指令');
+  await refreshAll();
+}
+async function extendScene(cid = null) {
+  const qs = cid ? `?challenge_id=${encodeURIComponent(cid)}` : '';
+  const res = await fetch(`/api/actions/env/extend${qs}`, { method: 'POST' });
   const d = await res.json();
   if (!res.ok) return showToast('延时失败: ' + (d.detail || res.status));
   showToast('已延长动态靶机存活时间！');
+  await refreshAll();
+}
+async function changeSceneLimit() {
+  const val = document.getElementById('sceneLimitSelect').value;
+  const body = val === 'auto' ? { mode: 'auto', max_scenes: null } : { mode: 'manual', max_scenes: Number(val) };
+  const res = await fetch('/api/actions/env/limit', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+  const d = await res.json();
+  if (!res.ok) return showToast('更新靶机上限失败: ' + (d.detail || res.status));
+  showToast(`🐳 靶机上限已切换：${d.label}`);
   await refreshAll();
 }
 async function manualSubmitFlag(id) {
@@ -1569,7 +1607,7 @@ function buildPromptText(kind) {
 
 【动态子代理并发编排（按本机 ${hwDesc} 自动测算 · 保底 ≥4 起步）】：
 - 你必须并行拉起 **${nW} 个子代理** 起步同时开打（1 路动态靶机 + ${offW} 路离线并发），严禁单线程慢磨：
-  - **1 路靶机子代理（--worker zcode-scene）**：专打 Web 动态靶机题：.\\ccb.exe next --start --worker zcode-scene --category Web --first-blood（若返回 scene_busy: true 或 Web 靶机清空，立即切去打 --category Crypto,Reverse --offline-only，绝不干等！）
+  - **1~2 路靶机子代理（--worker zcode-scene / zcode-scene-2）**：专打 Web 动态靶机题：.\\ccb.exe next --start --worker zcode-scene --category Web --first-blood（CLI 已支持**自动探测平台多靶机上限**——若平台允许同时开 2~3 个靶机则直接多开并发，一旦撞平台上限会自动锁定并返回 scene_busy: true，此时立刻切去打 --category Crypto,Reverse --offline-only，绝不干等！）
   - **${offW} 路离线子代理（--worker zcode-1 .. zcode-${offW}，或 --worker auto）**：专打 Crypto & Reverse：.\\ccb.exe next --start --worker zcode-<k> --offline-only --category Crypto,Reverse --first-blood
 - **动态扩缩容规则（每解完一波或每隔 ~15 分钟执行一次）**：运行 .\\ccb.exe scale-plan --lane zcode 获取实时推荐并发数 recommended_now：
   - 若 Web/Crypto/Rev 积压且本机内存充裕（scale_up），扩容离线子代理使总并发升至最高 **${maxW} 路**（始终只保持 1 路靶机通道避免冲突）；
@@ -1609,7 +1647,7 @@ function buildPromptText(kind) {
 【你的专属分工范围（与 Codex / ZCode 三路互补，零撞题）】：
 - Codex 专打 Misc，ZCode 专打 Web / Crypto / Reverse；你专门负责除这四个方向之外的所有剩余方向（包括 PWN / 二进制、Forensics / 取证 / 应急响应、AI 安全、IOT、场景实操及其他所有未覆盖分类）！
 - 所有领题命令优先带上：--exclude-category Misc,Web,Crypto,Reverse
-- 动态靶机防冲突：如果领 PWN 等带靶机题时返回 scene_busy: true（说明 ZCode 正在占用唯一靶机），不要干等，立刻改用 --offline-only --exclude-category Misc,Web,Crypto,Reverse 先做离线题，或等靶机释放后再打！
+- 动态靶机防冲突（自适应上限）：CLI 支持自动探测平台多靶机上限——如果平台允许同时开 2+ 靶机，你可以和 ZCode 同时跑 PWN/Web 靶机；一旦撞平台上限会自动锁定并返回 scene_busy: true，此时不要干等，立刻改用 --offline-only --exclude-category Misc,Web,Crypto,Reverse 先做离线题！
 - 严禁扫描比赛平台、严禁盲猜 Flag、严禁读取或打印 data/auth.json、严禁自己扫 workspaces/ 重做已解题。
 
 【全自动 8 小时四阶段作战循环】：
@@ -1703,11 +1741,14 @@ setInterval(() => {
     const el = document.getElementById(`live-timer-${item.id}`);
     if (el) el.textContent = fmtDur(item.baseElapsed + dt);
   }
-  if (liveState.sceneExpiresAt) {
-    const rem = liveState.sceneExpiresAt - Date.now() / 1000;
-    const scEl = document.getElementById('sceneCountdown');
-    scEl.textContent = rem > 0 ? fmtDur(rem) : '已到期';
-    scEl.style.color = (rem > 0 && rem < 300) ? 'var(--yellow)' : '';
+  for (const sc of (liveState.activeScenes || [])) {
+    if (!sc.expiresAt) continue;
+    const rem = sc.expiresAt - Date.now() / 1000;
+    const scEl = document.getElementById(`scene-cd-${sc.id}`);
+    if (scEl) {
+      scEl.textContent = rem > 0 ? fmtDur(rem) : '已到期';
+      scEl.style.color = (rem > 0 && rem < 300) ? 'var(--yellow)' : '';
+    }
   }
   updateContestCountdown();
 }, 1000);
