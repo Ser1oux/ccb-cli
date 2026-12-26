@@ -319,16 +319,19 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     assert "writeup_path" in r_wu.json()
     ov = tc.get("/api/overview").json()
     assert "contest_window" in ov and "token_expiring_soon" in ov
-    assert ov.get("version") == "0.3.3"
+    assert ov.get("version") == "0.3.4"
     assert ov.get("scene_limit", {}).get("mode") == "auto"
     r_lim = tc.post("/api/actions/env/limit", json={"mode": "manual", "max_scenes": 2})
     assert r_lim.status_code == 200 and r_lim.json()["effective_limit"] == 2
     tc.post("/api/actions/env/limit", json={"mode": "auto"})
     sc = ov.get("scaling")
     assert sc is not None and sc["min_per_agent"] >= 4
+    assert set(sc["lanes"].keys()) == {"misc", "core", "flex", "general"}
     assert all(lane["recommended_now"] >= 4 for lane in sc["lanes"].values())
-    r_sc = tc.get("/api/scale-plan?lane=codex")
-    assert r_sc.status_code == 200 and r_sc.json()["selected_lane"]["recommended_now"] >= 4
+    r_sc = tc.get("/api/scale-plan?lane=misc")
+    assert r_sc.status_code == 200 and r_sc.json()["selected_lane"]["lane"] == "misc"
+    r_sc_alias = tc.get("/api/scale-plan?lane=codex")
+    assert r_sc_alias.status_code == 200 and r_sc_alias.json()["selected_lane"]["lane"] == "misc"
 
 
 def test_multi_pc_lan_hub_zero_collision_and_log_aggregation(tmp_path: Path) -> None:

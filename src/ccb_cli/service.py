@@ -2351,25 +2351,25 @@ class CcbService:
         core_keys = ("web", "crypto", "密码", "rev", "逆向")
 
         lane_rows: dict[str, list[dict[str, Any]]] = {
-            "codex": [r for r in rows if _cat_is(r, misc_keys) and not r.get("with_scene")],
-            "zcode": [r for r in rows if _cat_is(r, core_keys)],
-            "kimi": [r for r in rows if not _cat_is(r, misc_keys) and not _cat_is(r, core_keys)],
+            "misc": [r for r in rows if _cat_is(r, misc_keys) and not r.get("with_scene")],
+            "core": [r for r in rows if _cat_is(r, core_keys)],
+            "flex": [r for r in rows if not _cat_is(r, misc_keys) and not _cat_is(r, core_keys)],
             "general": rows,
         }
 
         # Hardware-tuned base & burst ceilings per lane (always >= floor=4)
         if tier == "workstation":
-            base_map = {"codex": 8, "zcode": 10, "kimi": 6, "general": 12}
-            burst_map = {"codex": 10, "zcode": 12, "kimi": 8, "general": 14}
+            base_map = {"misc": 8, "core": 10, "flex": 6, "general": 12}
+            burst_map = {"misc": 10, "core": 12, "flex": 8, "general": 14}
         elif tier == "high":
-            base_map = {"codex": 6, "zcode": 8, "kimi": 5, "general": 10}
-            burst_map = {"codex": 8, "zcode": 10, "kimi": 7, "general": 12}
+            base_map = {"misc": 6, "core": 8, "flex": 5, "general": 10}
+            burst_map = {"misc": 8, "core": 10, "flex": 7, "general": 12}
         elif tier == "balanced":
-            base_map = {"codex": 5, "zcode": 6, "kimi": 4, "general": 8}
-            burst_map = {"codex": 7, "zcode": 8, "kimi": 6, "general": 10}
+            base_map = {"misc": 5, "core": 6, "flex": 4, "general": 8}
+            burst_map = {"misc": 7, "core": 8, "flex": 6, "general": 10}
         else:
-            base_map = {"codex": 4, "zcode": 4, "kimi": 4, "general": 6}
-            burst_map = {"codex": 5, "zcode": 6, "kimi": 5, "general": 8}
+            base_map = {"misc": 4, "core": 4, "flex": 4, "general": 6}
+            burst_map = {"misc": 5, "core": 6, "flex": 5, "general": 8}
 
         mem_high = bool((mem_load is not None and mem_load >= 88) or (ram_avail is not None and ram_avail < 1.8))
         mem_comfortable = bool((mem_load is None or mem_load < 78) and (ram_avail is None or ram_avail >= 3.5))
@@ -2429,7 +2429,9 @@ class CcbService:
                 },
             }
 
-        selected = lane.lower().strip() if lane else None
+        lane_aliases = {"codex": "misc", "zcode": "core", "kimi": "flex"}
+        raw_sel = lane.lower().strip() if lane else None
+        selected = lane_aliases.get(raw_sel, raw_sel) if raw_sel else None
         result: dict[str, Any] = {
             "race_id": rid,
             "hardware": hw,

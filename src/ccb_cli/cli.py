@@ -1032,7 +1032,7 @@ def kit_setup_env_cmd(
 
 @app.command("scale-plan")
 def scale_plan_cmd(
-    lane: Optional[str] = typer.Option(None, "--lane", help="指定赛道: codex / zcode / kimi / general"),
+    lane: Optional[str] = typer.Option(None, "--lane", help="指定赛道: misc / core / flex / general"),
     agents: int = typer.Option(3, "--agents", min=1, max=8, help="本机同时运行的 Agent 窗口数（默认 3）"),
     min_per_agent: int = typer.Option(4, "--min-per-agent", min=4, max=12, help="每个 Agent 保底子代理数（默认 4 起步）"),
     race_id: Optional[str] = typer.Option(None, "--race", help="指定赛项 ID"),
@@ -1042,6 +1042,7 @@ def scale_plan_cmd(
     svc = _get_service()
     try:
         res = svc.get_scaling_plan(race_id=race_id, lane=lane, agents=agents, min_per_agent=min_per_agent)
+        sel_name = (res.get("selected_lane") or {}).get("lane")
 
         def _render(d: dict[str, Any]) -> None:
             hw = d["hardware"]
@@ -1050,7 +1051,7 @@ def scale_plan_cmd(
                 f"(可用 {hw['ram_avail_gb'] or '?'}GB · 负载 {hw['mem_load_pct'] or '?'}% · 档位 {hw['tier']})"
             )
             for name, info in d["lanes"].items():
-                if lane and name != lane.lower().strip():
+                if sel_name and name != sel_name:
                     continue
                 q = info["queue"]
                 console.print(
