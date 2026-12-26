@@ -6,6 +6,7 @@ import json
 import sys
 import threading
 import time
+import uuid
 import webbrowser
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -39,6 +40,13 @@ console = Console()
 
 def _get_service() -> CcbService:
     return CcbService(AppConfig.load())
+
+
+def _resolve_worker(worker: str) -> str:
+    w = (worker or "").strip()
+    if not w or w.lower() == "auto":
+        return f"agent-{uuid.uuid4().hex[:6]}"
+    return w
 
 
 def _emit(
@@ -398,7 +406,12 @@ def show_cmd(
 @app.command("next")
 def next_cmd(
     category: Optional[str] = typer.Option(None, "--category", "-c", help="限定分类"),
-    worker: str = typer.Option("default", "--worker", "-w", help="子代理唯一标识（如 sub-1）"),
+    worker: str = typer.Option(
+        "auto",
+        "--worker",
+        "-w",
+        help="子代理唯一标识（如 codex-1 / claude-1 / agy-1；传 auto 或省略时每次自动生成唯一 ID，多开不同 Agent 绝不互撞）",
+    ),
     offline_only: bool = typer.Option(False, "--offline-only", help="仅领取离线无靶机题"),
     include_paused: bool = typer.Option(False, "--include-paused", help="允许包含 paused 题目"),
     deferred: bool = typer.Option(False, "--deferred", help="仅从「暂缓攻坚」(deferred) 分区认领题目"),
@@ -416,10 +429,11 @@ def next_cmd(
 ) -> None:
     """原子认领下一道未做题目（默认稳分优先解出数高；加 --first-blood 开启一血优先模式）。"""
     svc = _get_service()
+    eff_worker = _resolve_worker(worker)
     try:
         if start:
             res = svc.claim_next_and_start(
-                worker_id=worker,
+                worker_id=eff_worker,
                 category=category,
                 offline_only=offline_only,
                 include_paused=include_paused,
@@ -525,7 +539,7 @@ def workers_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类�
 @app.command("start")
 def start_cmd(
     challenge_id: str = typer.Argument(..., help="题目 ID 或前 8 位前缀"),
-    worker: str = typer.Option("default", "--worker", "-w", help="子代理标识"),
+    worker: str = typer.Option("auto", "--worker", "-w", help="子代理标识（默认 auto 自动生成防撞）"),
     no_download: bool = typer.Option(False, "--no-download", help="不自动下载附件"),
     no_env: bool = typer.Option(False, "--no-env", help="不自动启动靶机"),
     human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
@@ -533,7 +547,9 @@ def start_cmd(
     """开始指定题目（拉详情、建目录、下附件、开靶机并计时）。"""
     svc = _get_service()
     try:
-        res = svc.start_challenge(challenge_id, worker_id=worker, download=not no_download, start_env=not no_env)
+        res = svc.start_challenge(
+            challenge_id, worker_id=_resolve_worker(worker), download=not no_download, start_env=not no_env
+        )
         _emit("start", res, human=human)
     except Exception as exc:
         _handle_error("start", exc, human)
