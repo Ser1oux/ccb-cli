@@ -372,3 +372,29 @@ def test_first_blood_claim_order(tmp_path: Path) -> None:
     assert [c["id"] for c in (c1, c2, c3, c4) if c] == ["fb-zero-easy", "fb-zero-hard", "fb-one-solve", "fb-popular"]
     svc.close()
 
+
+def test_category_include_and_exclude_filters_with_zh_aliases(tmp_path: Path) -> None:
+    cfg = AppConfig.load(root_dir=tmp_path)
+    svc = CcbService(cfg, client=FakeCcbClient())  # type: ignore[arg-type]
+    svc.use_race("race-cat", name="方向分流测试")
+
+    svc.db.upsert_challenge_summary(challenge_id="c-crypto", race_id="race-cat", title="RSA", category="密码学", score=100, solves_count=0, with_scene=False)
+    svc.db.upsert_challenge_summary(challenge_id="c-web", race_id="race-cat", title="SQLi", category="Web安全", score=100, solves_count=0, with_scene=True)
+    svc.db.upsert_challenge_summary(challenge_id="c-pwn", race_id="race-cat", title="Heap", category="PWN", score=100, solves_count=0, with_scene=True)
+    svc.db.upsert_challenge_summary(challenge_id="c-misc", race_id="race-cat", title="Traffic", category="安全杂项", score=100, solves_count=0, with_scene=False)
+    svc.db.upsert_challenge_summary(challenge_id="c-rev", race_id="race-cat", title="CrackMe", category="逆向工程", score=100, solves_count=0, with_scene=False)
+
+    # Codex (Astra 6.3): offline + exclude Crypto,Web,PWN -> ONLY gets Misc & Reverse (skips 密码学, Web安全, PWN!)
+    a1 = svc.db.atomic_claim_next(race_id="race-cat", worker_id="codex-1", offline_only=True, exclude_category="Crypto,Web,PWN", first_blood=True)
+    a2 = svc.db.atomic_claim_next(race_id="race-cat", worker_id="codex-2", offline_only=True, exclude_category="Crypto,Web,PWN", first_blood=True)
+    a3 = svc.db.atomic_claim_next(race_id="race-cat", worker_id="codex-3", offline_only=True, exclude_category="Crypto,Web,PWN", first_blood=True)
+    assert {a1["id"], a2["id"]} == {"c-misc", "c-rev"}  # type: ignore[index]
+    assert a3 is None
+
+    # Other models (Claude/Antigravity): --category Web,PWN,Crypto -> gets all 3 remaining!
+    b1 = svc.db.atomic_claim_next(race_id="race-cat", worker_id="claude-1", category="Web,PWN,Crypto", first_blood=True)
+    b2 = svc.db.atomic_claim_next(race_id="race-cat", worker_id="agy-1", category="Web,PWN,Crypto", first_blood=True)
+    b3 = svc.db.atomic_claim_next(race_id="race-cat", worker_id="agy-2", category="Web,PWN,Crypto", first_blood=True)
+    assert {b1["id"], b2["id"], b3["id"]} == {"c-crypto", "c-web", "c-pwn"}  # type: ignore[index]
+    svc.close()
+

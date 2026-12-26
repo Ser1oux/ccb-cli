@@ -83,4 +83,44 @@ pause
 请立刻开始执行启动检查并直接开打！
 "@ | Set-Content -Encoding UTF8 (Join-Path $releaseDir "丢给Agent的提示词.txt")
 
+@"
+请你进入目录 $releaseDir ，先阅读其中的 AGENTS.md，然后作为【非密码·离线无靶机专项代理（Codex / Astra）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续做到比赛结束或对应题型全部清零，绝不要做一两题就停！
+
+【你的专属分工范围（严禁越界）】：
+- 你**只负责**无动态靶机的离线非密码题（Misc / 杂项 / Reverse / 逆向 / Forensics / 取证 / 流量 / AI / 其他离线题）。
+- **严禁领取或尝试**任何 Crypto（密码学/密码恢复）、Web、PWN 或带动态靶机的题目！所有领题命令必须固定带上：
+  `--offline-only --exclude-category Crypto,Web,PWN`
+- 使用唯一前缀 `--worker codex-1`（如开启多子代理则用 `codex-1`, `codex-2`, `codex-3`，或 `--worker auto`），绝不与其他正在运行的 Claude Code / Antigravity 撞题！
+
+【全自动 8 小时作战循环】：
+1. 启动先跑 `.\ccb.exe auth status`、`.\ccb.exe sync` 与 `.\ccb.exe race notices`（若未认证立即停止提醒我导 Cookie）。
+2. 阶段 1（抢一血，开赛前 2 小时）：循环 `.\ccb.exe next --start --worker codex-1 --offline-only --exclude-category Crypto,Web,PWN --first-blood`；每题限时 **6~8 分钟**，无明确突破口立刻 `.\ccb.exe defer <ID> --reason "卡点简述"` 切下一题！
+3. 阶段 2（稳分扫荡，0 解题扫完后）：去掉 `--first-blood` 继续循环，每题限时 15~20 分钟；每解出 3 题跑一次 `.\ccb.exe sync --solved-only` 与 `.\ccb.exe race notices`。
+4. 阶段 3（复仇暂缓攻坚，todo 清零后）：加上 `--deferred`（仍保留 `--offline-only --exclude-category Crypto,Web,PWN`）集中攻坚暂放的难题。
+5. 第 5 条裁判日志：每题分析与解出后务必调用 `.\ccb.exe log <ID> --stage analysis/solution/verify --worker codex-1 --summary "一句话结论" --content "详细过程"`；严禁扫描平台或打印 `data/auth.json`。
+
+请立刻开始检查并开打！
+"@ | Set-Content -Encoding UTF8 (Join-Path $releaseDir "丢给Codex的提示词(非密码无靶机).txt")
+
+@"
+请你进入目录 $releaseDir ，先阅读其中的 AGENTS.md，然后作为【Web / PWN / 动态靶机 / Crypto 专项代理（Claude Code / Antigravity / Cursor）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续做到比赛结束或全部题目清零，不要做一两题就停！
+
+【你的专属分工范围（与 Codex 完美互补，绝不撞题）】：
+- 优先主攻 Codex 不做的 **Web、PWN（带动态靶机）与 Crypto（密码学/密码恢复）**！
+- 为自己和每个子代理起唯一且带自身平台前缀的 `--worker` 名称（例如 `claude-scene` / `claude-crypto-1` 或 `agy-scene` / `agy-crypto-1`，也可 `--worker auto`）。
+- 建议并行分工（如支持子代理）：
+  - **1 个靶机子代理（`--worker <你的前缀>-scene`）**：专攻 Web / PWN 动态靶机题：`.\ccb.exe next --start --worker <前缀>-scene --category Web,PWN --first-blood`（若返回 `scene_busy: true` 先切 `--category Crypto --offline-only`，绝不干等！）
+  - **2~3 个离线密码子代理（`--worker <你的前缀>-crypto-1..3`）**：专攻 Crypto：`.\ccb.exe next --start --worker <前缀>-crypto-1 --category Crypto --offline-only --first-blood`
+  - 当 `Web,PWN,Crypto` 全部清完后，去掉 `--category` 协助全盘补位清扫剩余题目！
+
+【全自动 8 小时作战循环】：
+1. 启动先跑 `.\ccb.exe auth status`、`.\ccb.exe sync` 与 `.\ccb.exe race notices`（若未认证立即停止提醒我导 Cookie）。
+2. 阶段 1（开赛抢一血）：带 `--first-blood`，前 2 小时每题限时 **6~8 分钟**，无清晰突破口立刻 `.\ccb.exe defer <ID> --reason "卡点简述"` 切下一题抢一血！
+3. 阶段 2（稳分扫荡）：去掉 `--first-blood`，每题限时 15~20 分钟；每解 3 题或每 ~20 分钟执行 `.\ccb.exe sync --solved-only` 与 `.\ccb.exe race notices`。
+4. 阶段 3（复仇暂缓攻坚）：`todo` 队列清空后加 `--deferred` 集中复仇。
+5. 第 5 条裁判日志：每题分析、验证与解出后务必调用 `.\ccb.exe log <ID> --stage analysis/solution/verify --worker <唯一名> --summary "一句话结论" --content "详细过程"`；临近 16:50 执行 `.\ccb.exe export-log` 导出全队裁判审查包。严禁扫描比赛平台或打印 `data/auth.json`。
+
+请立刻开始检查并开打！
+"@ | Set-Content -Encoding UTF8 (Join-Path $releaseDir "丢给其他模型的提示词(Web_PWN_Crypto).txt")
+
 Write-Host "`nBuild finished! Portable kit is ready in: $releaseDir" -ForegroundColor Green

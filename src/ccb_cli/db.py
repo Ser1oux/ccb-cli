@@ -140,6 +140,31 @@ CREATE INDEX IF NOT EXISTS idx_notices_race ON notices(race_id, fetched_at DESC)
 """
 
 
+CATEGORY_ALIAS_MAP: dict[str, tuple[str, ...]] = {
+    "crypto": ("crypto", "密码"),
+    "web": ("web",),
+    "pwn": ("pwn", "二进制"),
+    "misc": ("misc", "杂项"),
+    "reverse": ("reverse", "逆向"),
+    "forensics": ("forensic", "取证", "应急"),
+}
+
+
+def _expand_category_tokens(spec: str | None) -> list[str]:
+    if not spec:
+        return []
+    tokens: list[str] = []
+    for raw in spec.split(","):
+        t = raw.strip().lower()
+        if not t:
+            continue
+        aliases = CATEGORY_ALIAS_MAP.get(t, (t,))
+        for a in aliases:
+            if a not in tokens:
+                tokens.append(a)
+    return tokens
+
+
 class Database:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
@@ -553,6 +578,7 @@ class Database:
         race_id: str,
         worker_id: str,
         category: str | None = None,
+        exclude_category: str | None = None,
         offline_only: bool = False,
         include_paused: bool = False,
         only_deferred: bool = False,
@@ -582,12 +608,20 @@ class Database:
             if min_solves > 0 and not first_blood:
                 where.append("solves_count >= ?")
                 params.append(min_solves)
-            if category:
-                where.append("LOWER(category) = ?")
-                params.append(category.lower())
+            inc_tokens = _expand_category_tokens(category)
+            if inc_tokens:
+                sub = " OR ".join("LOWER(category) LIKE ?" for _ in inc_tokens)
+                where.append(f"({sub})")
+                params.extend(f"%{t}%" for t in inc_tokens)
+            exc_tokens = _expand_category_tokens(exclude_category)
+            if exc_tokens:
+                for t in exc_tokens:
+                    where.append("LOWER(category) NOT LIKE ?")
+                    params.append(f"%{t}%")
             if offline_only:
                 where.append("with_scene = 0")
-                where.append("LOWER(category) NOT IN ('web', 'pwn')")
+                where.append("LOWER(category) NOT LIKE '%web%'")
+                where.append("LOWER(category) NOT LIKE '%pwn%'")
             order_sql = (
                 "CASE WHEN solves_count = 0 THEN 0 ELSE 1 END, solves_count ASC, score ASC, id ASC"
                 if first_blood

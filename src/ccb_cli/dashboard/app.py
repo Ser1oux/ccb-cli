@@ -50,6 +50,7 @@ class HubClaimRequest(BaseModel):
     race_id: str | None = None
     worker_id: str
     category: str | None = None
+    exclude_category: str | None = None
     offline_only: bool = False
     include_paused: bool = False
     only_deferred: bool = False
@@ -376,6 +377,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 race_id=rid,
                 worker_id=req.worker_id,
                 category=req.category,
+                exclude_category=req.exclude_category,
                 offline_only=req.offline_only,
                 include_paused=req.include_paused,
                 only_deferred=req.only_deferred,

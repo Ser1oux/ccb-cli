@@ -405,7 +405,12 @@ def show_cmd(
 
 @app.command("next")
 def next_cmd(
-    category: Optional[str] = typer.Option(None, "--category", "-c", help="限定分类"),
+    category: Optional[str] = typer.Option(
+        None, "--category", "-c", help="限定分类，支持逗号多选与中英别名（如 Web,PWN,Crypto）"
+    ),
+    exclude_category: Optional[str] = typer.Option(
+        None, "--exclude-category", "-x", help="排除分类，支持逗号多选与中英别名（如 Crypto,Web,PWN）"
+    ),
     worker: str = typer.Option(
         "auto",
         "--worker",
@@ -435,6 +440,7 @@ def next_cmd(
             res = svc.claim_next_and_start(
                 worker_id=eff_worker,
                 category=category,
+                exclude_category=exclude_category,
                 offline_only=offline_only,
                 include_paused=include_paused,
                 only_deferred=deferred,
@@ -492,7 +498,8 @@ def next_cmd(
 def claim_cmd(
     count: int = typer.Option(3, "--count", "-n", min=1, max=12, help="批量认领数量"),
     prefix: str = typer.Option("sub", "--prefix", help="worker 前缀"),
-    category: Optional[str] = typer.Option(None, "--category", "-c", help="限定分类"),
+    category: Optional[str] = typer.Option(None, "--category", "-c", help="限定分类（支持逗号多选，如 Web,PWN,Crypto）"),
+    exclude_category: Optional[str] = typer.Option(None, "--exclude-category", "-x", help="排除分类（如 Crypto,Web,PWN）"),
     offline_only: bool = typer.Option(False, "--offline-only", help="仅认领离线题"),
     deferred: bool = typer.Option(False, "--deferred", help="仅从暂缓攻坚分区认领"),
     first_blood: bool = typer.Option(False, "--first-blood", "--fb", help="一血优先模式（优先认领 0 解题）"),
@@ -507,6 +514,7 @@ def claim_cmd(
             count=count,
             prefix=prefix,
             category=category,
+            exclude_category=exclude_category,
             offline_only=offline_only,
             only_deferred=deferred,
             first_blood=first_blood,
