@@ -426,6 +426,11 @@ def next_cmd(
         "--fb",
         help="一血优先模式：优先认领全场 0 解（solves_count=0）且分值从低到高的题目，冲刺一血/二血",
     ),
+    strategy: str = typer.Option(
+        "solves",
+        "--strategy",
+        help="选题策略：solves（稳分优先高解出）/ first-blood（0解抢一血）/ roi（冠军ROI：优先1-2解抢二血三血 -> 0解低分抢一血 -> 动态高分值）",
+    ),
     min_solves: int = typer.Option(0, "--min-solves", min=0, help="最低解出人数（正式赛默认 0 以便开赛即可领题）"),
     start: bool = typer.Option(False, "--start", help="原子认领并立即开始（拉详情/下附件/开靶机/开始计时）"),
     no_download: bool = typer.Option(False, "--no-download", help="不自动下载附件"),
@@ -445,6 +450,7 @@ def next_cmd(
                 include_paused=include_paused,
                 only_deferred=deferred,
                 first_blood=first_blood,
+                strategy=strategy,
                 min_solves=min_solves,
                 download=not no_download,
                 start_env=not no_env,
@@ -503,6 +509,7 @@ def claim_cmd(
     offline_only: bool = typer.Option(False, "--offline-only", help="仅认领离线题"),
     deferred: bool = typer.Option(False, "--deferred", help="仅从暂缓攻坚分区认领"),
     first_blood: bool = typer.Option(False, "--first-blood", "--fb", help="一血优先模式（优先认领 0 解题）"),
+    strategy: str = typer.Option("solves", "--strategy", help="选题策略（solves / first-blood / roi）"),
     no_download: bool = typer.Option(False, "--no-download", help="不自动下载附件"),
     start_env: bool = typer.Option(False, "--start-env", help="为首题自动启动靶机"),
     human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
@@ -518,6 +525,7 @@ def claim_cmd(
             offline_only=offline_only,
             only_deferred=deferred,
             first_blood=first_blood,
+            strategy=strategy,
             download=not no_download,
             start_env=start_env,
         )
@@ -885,7 +893,7 @@ def dashboard_cmd(
         threading.Thread(target=_open, daemon=True).start()
 
     console.print(f"[bold green]信安竞赛·长城杯进度面板已启动[/bold green]: {url} (bind={eff_host}:{port})")
-    uvicorn.run(create_app(cfg), host=eff_host, port=port, log_level="warning")
+    uvicorn.run(create_app(cfg, enable_background_radar=True), host=eff_host, port=port, log_level="warning")
 
 
 def main() -> None:

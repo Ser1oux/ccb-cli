@@ -428,3 +428,55 @@ def test_category_include_and_exclude_filters_with_zh_aliases(tmp_path: Path) ->
     assert {b1["id"], b2["id"], b3["id"]} == {"c-crypto", "c-web", "c-pwn"}  # type: ignore[index]
     svc.close()
 
+
+def test_championship_roi_recon_handoff_and_flag_guardrail(tmp_path: Path) -> None:
+    cfg = AppConfig.load(root_dir=tmp_path)
+    fake = FakeCcbClient()
+    fake.correct_flags["roi-1s"] = "flag{roi_second_blood}"
+    svc = CcbService(cfg, client=fake)  # type: ignore[arg-type]
+    svc.use_race("race-roi", name="冠军夺冠测试赛")
+
+    svc.db.upsert_challenge_summary(challenge_id="roi-0s-hard", race_id="race-roi", title="ZeroHard", category="Misc", score=400, solves_count=0)
+    svc.db.upsert_challenge_summary(challenge_id="roi-0s-easy", race_id="race-roi", title="ZeroEasy", category="Misc", score=100, solves_count=0)
+    svc.db.upsert_challenge_summary(challenge_id="roi-1s", race_id="race-roi", title="OneSolve", category="Misc", score=300, solves_count=1)
+    svc.db.upsert_challenge_summary(challenge_id="roi-2s", race_id="race-roi", title="TwoSolve", category="Misc", score=250, solves_count=2)
+    svc.db.upsert_challenge_summary(challenge_id="roi-50s", race_id="race-roi", title="Popular", category="Misc", score=100, solves_count=50)
+
+    # ROI order: 1-solve (2nd blood!) -> 2-solve (3rd blood!) -> 0-solve low score -> 0-solve high score -> multi-solve
+    r1 = svc.db.atomic_claim_next(race_id="race-roi", worker_id="w1", strategy="roi")
+    r2 = svc.db.atomic_claim_next(race_id="race-roi", worker_id="w2", strategy="roi")
+    r3 = svc.db.atomic_claim_next(race_id="race-roi", worker_id="w3", strategy="roi")
+    r4 = svc.db.atomic_claim_next(race_id="race-roi", worker_id="w4", strategy="roi")
+    r5 = svc.db.atomic_claim_next(race_id="race-roi", worker_id="w5", strategy="roi")
+    assert [x["id"] for x in (r1, r2, r3, r4, r5) if x] == ["roi-1s", "roi-2s", "roi-0s-easy", "roi-0s-hard", "roi-50s"]
+
+    # Auto-recon + cross-model handoff
+    svc.sync_notices()
+    st1 = svc.start_challenge("roi-1s", worker_id="kimi-1", download=False, start_env=False)
+    ws = Path(st1["workspace_path"])
+    # Drop a fake .jpg containing PNG header + embedded ZIP + flag clue + a helper script
+    (ws / "mystery.jpg").write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR\x00\x00\x00\x10\x00\x00\x00\x10" + b"IEND\xaeB`\x82PK\x03\x04flag{embedded_hint}")
+    (ws / "solve_wip.py").write_text("print('halfway clue')\n", encoding="utf-8")
+    svc.add_reasoning_log(challenge_id="roi-1s", worker_id="kimi-1", stage="analysis", summary="发现尾藏ZIP", content="PNG尾部有PK头")
+    svc.defer_challenge("roi-1s", reason="Kimi 额度不足，移交 ZCode")
+
+    # ZCode reclaims deferred challenge -> gets instant recon + handoff + latest_notices!
+    st2 = svc.claim_next_and_start(worker_id="zcode-1", only_deferred=True, download=False, start_env=False)
+    assert st2["challenge"]["id"] == "roi-1s"
+    assert st2["handoff"] is not None
+    assert any("发现尾藏ZIP" in lg["summary"] for lg in st2["handoff"]["previous_logs"])
+    assert any(s["file"] == "solve_wip.py" for s in st2["handoff"]["existing_scripts"])
+    assert st2["recon"]["files_scanned"] >= 2
+    assert any("EXTENSION MISMATCH" in line for line in st2["recon"]["summary_lines"])
+    assert any("flag{embedded_hint}" in h for h in st2["recon"]["instant_hits"])
+    assert Path(st2["recon"]["recon_path"]).exists()
+    assert len(st2["latest_notices"]) == 1
+
+    # Flag sanity guardrail blocks traceback garbage without burning attempts; strips backticks on real flag
+    bad = svc.submit_flag("roi-1s", "Traceback (most recent call last):\nValueError: oops")
+    assert bad["sanity_blocked"] is True
+    assert bad["wrong_attempts"] == 0
+    ok = svc.submit_flag("roi-1s", "`flag{roi_second_blood}`")
+    assert ok["correct"] is True
+    svc.close()
+

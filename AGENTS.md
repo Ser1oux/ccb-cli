@@ -55,7 +55,8 @@
      ```powershell
      .\ccb.exe next --start --worker sub-1 --offline-only --first-blood
      ```
-   - **中后期稳分模式**：去掉 `--first-blood`，自动按 `solves_count DESC` 优先扫荡已有解出的高通过率题目。
+   - **中盘冠军 ROI 抢二血/三血模式（强烈推荐）**：将 `--first-blood` 换为 `--strategy roi`（优先认领刚出现 1~2 解、已验证可解且带二血/三血加分的题，再按动态高分值扫荡）；
+   - **充分利用零 Token 自动侦察与接力记忆包**：`next --start` 返回的 JSON 已自带 `recon`（文件真实类型/伪后缀/尾藏ZIP/小源码预览/Web首屏指纹，同时落盘 `RECON.md`）、`handoff`（前任 Agent 留下的全部 `previous_logs` 与 `existing_scripts`）及 `latest_notices`（最新官方 Hint），第一轮直接读取并切入核心解题！
 
 3. **每个子代理单题闭环**：
    - 在返回的 `workspace_path` 内独立分析题目，关键节点用 `.\ccb.exe log <ID> --stage ... --content "..."` 记录推理日志；

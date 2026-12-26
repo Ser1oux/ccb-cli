@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import sys
+import threading
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -59,7 +62,12 @@ class HubClaimRequest(BaseModel):
     include_paused: bool = False
     only_deferred: bool = False
     first_blood: bool = False
+    strategy: str = "solves"
     min_solves: int = 0
+
+
+class AutoSyncToggleRequest(BaseModel):
+    enabled: bool
 
 
 class HubReportRequest(BaseModel):
@@ -115,12 +123,65 @@ class HubSnapshotRequest(BaseModel):
     items: list[dict[str, Any]] = []
 
 
-def create_app(config: AppConfig | None = None) -> FastAPI:
+def create_app(config: AppConfig | None = None, *, enable_background_radar: bool = False) -> FastAPI:
     cfg = config or AppConfig.load()
-    app = FastAPI(title="信安竞赛·长城杯 AI 协同控制台", version="0.1.0")
+    app = FastAPI(title="信安竞赛·长城杯 AI 协同控制台", version="0.2.0")
+
+    radar_state: dict[str, Any] = {
+        "enabled": enable_background_radar,
+        "interval_sec": 90,
+        "last_run_at": None,
+        "auto_backup_done_for": set(),
+    }
 
     def get_svc() -> CcbService:
         return CcbService(cfg)
+
+    def _radar_tick() -> None:
+        svc = get_svc()
+        try:
+            stats = svc.get_stats()
+            rid = stats.get("active_race_id")
+            if stats.get("is_logged_in") and rid:
+                try:
+                    svc.sync_challenges(race_id=rid, solved_only=False)
+                except Exception:
+                    pass
+                try:
+                    svc.sync_notices(race_id=rid)
+                except Exception:
+                    pass
+                radar_state["last_run_at"] = time.time()
+
+            # 16:50 final-10-min automatic dual safety backup (Rule-5 log + Write-up draft)
+            cw = stats.get("contest_window") or {}
+            end_str = cw.get("end_time")
+            if rid and end_str and rid not in radar_state["auto_backup_done_for"]:
+                try:
+                    end_ts = datetime.strptime(str(end_str)[:19], "%Y-%m-%d %H:%M:%S").timestamp()
+                    rem = end_ts - time.time()
+                    if 0 <= rem <= 600:
+                        svc.export_reasoning_logs(race_id=rid)
+                        svc.export_writeup(race_id=rid)
+                        radar_state["auto_backup_done_for"].add(rid)
+                        svc.db.log_event("export", "赛末 10 分钟自动双保险备份完成（推理日志 + Write-up 初稿）", race_id=rid)
+                except Exception:
+                    pass
+        finally:
+            svc.close()
+
+    if enable_background_radar:
+        def _radar_loop() -> None:
+            time.sleep(15)
+            while True:
+                if radar_state["enabled"]:
+                    try:
+                        _radar_tick()
+                    except Exception:
+                        pass
+                time.sleep(radar_state["interval_sec"])
+
+        threading.Thread(target=_radar_loop, name="ccb-auto-radar", daemon=True).start()
 
     def _verify_hub_token(x_hub_token: str | None) -> None:
         if cfg.hub_token and (x_hub_token or "").strip() != cfg.hub_token:
@@ -175,9 +236,20 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 "client_hub_url": cfg.hub_url or None,
                 "machine_name": cfg.machine_name or None,
             }
+            stats["auto_sync"] = {
+                "enabled": bool(radar_state["enabled"]),
+                "interval_sec": radar_state["interval_sec"],
+                "last_run_at": radar_state["last_run_at"],
+                "auto_backup_done": bool(stats.get("active_race_id") in radar_state["auto_backup_done_for"]),
+            }
             return stats
         finally:
             svc.close()
+
+    @app.post("/api/autosync/toggle")
+    def api_autosync_toggle(req: AutoSyncToggleRequest) -> dict[str, Any]:
+        radar_state["enabled"] = bool(req.enabled)
+        return {"enabled": radar_state["enabled"], "interval_sec": radar_state["interval_sec"]}
 
     @app.get("/api/auth/status")
     def api_auth_status() -> dict[str, Any]:
@@ -450,6 +522,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 include_paused=req.include_paused,
                 only_deferred=req.only_deferred,
                 first_blood=req.first_blood,
+                strategy=req.strategy,
                 min_solves=req.min_solves,
             )
             if claimed is None:

@@ -583,6 +583,7 @@ class Database:
         include_paused: bool = False,
         only_deferred: bool = False,
         first_blood: bool = False,
+        strategy: str = "solves",
         min_solves: int = 0,
         now: float | None = None,
     ) -> dict[str, Any] | None:
@@ -605,7 +606,8 @@ class Database:
                 "online = 1",
             ]
             params: list[Any] = [race_id, *statuses]
-            if min_solves > 0 and not first_blood:
+            eff_strategy = "first_blood" if first_blood else (strategy or "solves").strip().lower().replace("-", "_")
+            if min_solves > 0 and eff_strategy == "solves":
                 where.append("solves_count >= ?")
                 params.append(min_solves)
             inc_tokens = _expand_category_tokens(category)
@@ -622,11 +624,21 @@ class Database:
                 where.append("with_scene = 0")
                 where.append("LOWER(category) NOT LIKE '%web%'")
                 where.append("LOWER(category) NOT LIKE '%pwn%'")
-            order_sql = (
-                "CASE WHEN solves_count = 0 THEN 0 ELSE 1 END, solves_count ASC, score ASC, id ASC"
-                if first_blood
-                else "CASE status WHEN 'paused' THEN 0 ELSE 1 END, solves_count DESC, score ASC, id ASC"
-            )
+            if eff_strategy == "roi":
+                # Championship ROI order:
+                # 1) 1-2 solves first (verified solvable + 2nd/3rd blood bonus still open!)
+                # 2) 0 solves next (lowest score first -> fastest 1st blood)
+                # 3) 3+ solves by dynamic ROI score / (1 + 0.08 * solves)
+                order_sql = (
+                    "CASE WHEN solves_count IN (1, 2) THEN 0 WHEN solves_count = 0 THEN 1 ELSE 2 END, "
+                    "CASE WHEN solves_count IN (1, 2) THEN solves_count ELSE 0 END ASC, "
+                    "CASE WHEN solves_count = 0 THEN score ELSE -(score * 1.0 / (1.0 + solves_count * 0.08)) END ASC, "
+                    "solves_count DESC, id ASC"
+                )
+            elif eff_strategy == "first_blood":
+                order_sql = "CASE WHEN solves_count = 0 THEN 0 ELSE 1 END, solves_count ASC, score ASC, id ASC"
+            else:
+                order_sql = "CASE status WHEN 'paused' THEN 0 ELSE 1 END, solves_count DESC, score ASC, id ASC"
             row = conn.execute(
                 f"""
                 SELECT * FROM challenges

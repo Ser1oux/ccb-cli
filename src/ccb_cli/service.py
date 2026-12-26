@@ -15,6 +15,7 @@ from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError, 
 from .config import AppConfig, DEFAULT_CONTEST_END, DEFAULT_CONTEST_START, load_auth_data
 from .db import Database
 from .hub_client import HubClient, load_hub_config, save_hub_config
+from .recon import run_auto_recon
 
 
 CLOUD_DRIVE_HOSTS = (
@@ -702,8 +703,9 @@ class CcbService:
             self._report_to_hub(fresh_solved)
             return {
                 "already_solved": True,
+                "already_solved_by_team": True,
                 "worker_id": self._qualify_worker(worker_id),
-                "message": f"题目 {ch['title']} 已在平台解决，已自动跳过。",
+                "message": f"题目 {ch['title']} 已在平台解决（队友或历史已解），已自动跳过。",
                 "challenge": self._serialize_challenge(fresh_solved),
             }
 
@@ -786,7 +788,43 @@ class CcbService:
             except CcbError as exc:
                 scene_warning = str(exc)
 
-        # Stamp active timer now (after slow downloads/scene init!)
+        # Capture cross-model handoff context BEFORE adding the new recon log
+        prior_logs_raw = self.db.list_reasoning_logs(challenge_id=cid, limit=30)
+        prior_logs = [
+            {
+                "timestamp": _fmt_iso(l["created_at"]),
+                "worker_id": l.get("worker_id"),
+                "stage": l["stage"],
+                "summary": l["summary"],
+                "content": l["content"][:1500],
+            }
+            for l in prior_logs_raw
+        ]
+        existing_scripts: list[dict[str, Any]] = []
+        script_exts = {".py", ".sh", ".js", ".ts", ".c", ".cpp", ".go", ".rb", ".sage", ".ps1"}
+        if ws.is_dir():
+            for sp in sorted(ws.rglob("*")):
+                if sp.is_file() and sp.suffix.lower() in script_exts and not str(sp.relative_to(ws)).startswith("attachments"):
+                    try:
+                        existing_scripts.append({"file": str(sp.relative_to(ws)).replace("\\", "/"), "size": sp.stat().st_size})
+                    except OSError:
+                        pass
+        handoff: dict[str, Any] | None = None
+        if prior_logs or existing_scripts or ch.get("skip_reason"):
+            handoff = {
+                "previous_skip_reason": ch.get("skip_reason"),
+                "previous_logs": prior_logs,
+                "existing_scripts": existing_scripts,
+            }
+
+        # Run fast 2-second zero-token auto-recon (RECON.md)
+        recon_report = run_auto_recon(ws, target_url=(scene_info or {}).get("target_url"))
+        latest_notices = [
+            {"title": n["title"], "content": n["content"], "created_time": n.get("created_time")}
+            for n in self.db.list_notices(race_id=rid, limit=3)
+        ]
+
+        # Stamp active timer now (after slow downloads/scene init/auto-recon!)
         stamp = time.time()
         self.db.update_challenge_fields(
             cid,
@@ -813,7 +851,7 @@ class CcbService:
             worker_id=q_worker,
             stage="recon",
             summary=f"认领题目 {ch['title']} ({ch['category']})",
-            content=f"工作区: {ws}\n附件: {', '.join(downloaded_files) or '无'}\n靶机: {(scene_info or {}).get('target_url') or '无'}",
+            content=f"工作区: {ws}\n附件: {', '.join(downloaded_files) or '无'}\n靶机: {(scene_info or {}).get('target_url') or '无'}\n自动预侦察: {len(recon_report.get('summary_lines') or [])} 项",
             race_id=rid,
             now=stamp,
         )
@@ -829,6 +867,9 @@ class CcbService:
             "scene": scene_info,
             "scene_busy": scene_busy,
             "scene_warning": scene_warning,
+            "recon": recon_report,
+            "handoff": handoff,
+            "latest_notices": latest_notices,
             "auto_paused_challenges": auto_paused,
         }
 
@@ -843,6 +884,7 @@ class CcbService:
         include_paused: bool = False,
         only_deferred: bool = False,
         first_blood: bool = False,
+        strategy: str = "solves",
         min_solves: int = 0,
         download: bool = True,
         start_env: bool = True,
@@ -864,6 +906,7 @@ class CcbService:
                     include_paused=include_paused,
                     only_deferred=only_deferred,
                     first_blood=first_blood,
+                    strategy=strategy,
                     min_solves=min_solves,
                 )
                 claimed = hub_res.get("claimed")
@@ -898,6 +941,7 @@ class CcbService:
                     include_paused=include_paused,
                     only_deferred=only_deferred,
                     first_blood=first_blood,
+                    strategy=strategy,
                     min_solves=min_solves,
                 )
                 if claimed is None:
@@ -943,6 +987,7 @@ class CcbService:
         include_paused: bool = False,
         only_deferred: bool = False,
         first_blood: bool = False,
+        strategy: str = "solves",
         min_solves: int = 0,
         download: bool = True,
         start_env: bool = False,
@@ -967,6 +1012,7 @@ class CcbService:
                 include_paused=include_paused,
                 only_deferred=only_deferred,
                 first_blood=first_blood,
+                strategy=strategy,
                 min_solves=min_solves,
                 download=download,
                 start_env=start_env and len(assignments) == 0,
@@ -1358,6 +1404,9 @@ class CcbService:
     def submit_flag(self, id_or_prefix: str, flag: str) -> dict[str, Any]:
         self.reconcile_idle()
         clean_flag = flag.strip()
+        # Auto-strip accidental wrapping markdown backticks or quotes
+        if len(clean_flag) >= 2 and clean_flag[0] == clean_flag[-1] and clean_flag[0] in ("`", '"', "'"):
+            clean_flag = clean_flag[1:-1].strip()
         if not clean_flag:
             raise CcbError("Flag 不能为空。")
         ch = self._resolve_ch(id_or_prefix)
@@ -1365,11 +1414,25 @@ class CcbService:
         rid = ch["race_id"]
         now = time.time()
 
-        if ch["status"] == "solved":
+        # Pre-submit sanity guardrail: prevent burning 5-attempt quota on accidental tracebacks / HTML / huge blobs
+        bad_markers = ("Traceback (most recent call last)", "<!DOCTYPE", "<html", "SyntaxError:", "FileNotFoundError:")
+        if "\n" in clean_flag or "\r" in clean_flag or len(clean_flag) > 200 or any(m in clean_flag for m in bad_markers):
+            return {
+                "correct": False,
+                "sanity_blocked": True,
+                "auto_skipped": False,
+                "wrong_attempts": ch["wrong_attempts"],
+                "remaining_attempts": max(0, self.config.max_wrong_attempts - ch["wrong_attempts"]),
+                "message": "提交内容包含换行、超长字符或疑似程序报错/HTML，已本地拦截，未消耗平台提交次数！请提取纯净 Flag 后重试。",
+                "challenge": self._serialize_challenge(ch, now=now),
+            }
+
+        if ch["status"] == "solved" or ch["remote_solved"]:
             return {
                 "correct": True,
                 "already_solved": True,
-                "message": "该题已标记为已解决。",
+                "already_solved_by_team": bool(ch["remote_solved"] and ch["status"] != "solved"),
+                "message": "该题已标记为已解决（本机或队友已解）。",
                 "challenge": self._serialize_challenge(ch, now=now),
             }
 

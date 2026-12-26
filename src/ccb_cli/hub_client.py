@@ -132,6 +132,7 @@ class HubClient:
         include_paused: bool = False,
         only_deferred: bool = False,
         first_blood: bool = False,
+        strategy: str = "solves",
         min_solves: int = 0,
     ) -> dict[str, Any]:
         return self._call(
@@ -146,6 +147,7 @@ class HubClient:
                 "include_paused": include_paused,
                 "only_deferred": only_deferred,
                 "first_blood": first_blood,
+                "strategy": strategy,
                 "min_solves": min_solves,
             },
         )

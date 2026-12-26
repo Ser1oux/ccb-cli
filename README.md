@@ -23,9 +23,16 @@
 - **单机多开 & 局域网多机零撞题**：
   - 本地 SQLite WAL + `BEGIN IMMEDIATE` 原子领题锁（`--worker auto` 自动生成唯一代理 ID），多窗口并发绝不撞题、绝不重复做已解题；
   - 支持 **局域网队长主机 Hub**（`CcbPanel.exe --lan` + 队员机 `ccb hub join http://<队长IP>:8766 --machine PC-2`）：多台电脑各自使用队员本人账号凭据，同时共享全局防撞题队列、共享动态靶机锁并自动汇总全队推理日志。
-- **一血优先模式 & 方向精准分流**：
-  - `--first-blood` / `--fb`：优先认领全场 `0` 解、分值从低到高的题目，配合快刀止损冲刺一血；
+- **一血/二血/三血 ROI 调度 & 方向精准分流**：
+  - `--first-blood` / `--fb`：开赛黄金期优先认领全场 `0` 解、分值从低到高的题目冲刺一血；
+  - `--strategy roi`：冠军 ROI 调度——优先认领刚出现 `1~2` 解（已验证可解且带二血/三血加分）的题，其次 `0` 解低分题，再按动态期望分值排序；
   - `--category` / `--exclude-category`：支持逗号多选与中英别名（如 `Misc` / `杂项`、`Crypto` / `密码`、`Web`、`PWN` / `二进制`、`Reverse` / `逆向`、`Forensics` / `取证`），轻松实现多模型分工互补。
+- **2 秒零 Token 自动侦察 (`RECON.md`) + 跨模型接力记忆包 (`handoff`)**：
+  - 每次 `next --start` 自动在 2 秒内完成文件 Magic Bytes 真实类型/伪后缀检测、图片尾藏 ZIP/PNG 异常检测、ELF 架构与保护机制、PCAP HTTP/文件名速扫、小源码预览与 Web 单次首屏指纹，直接随 JSON 返回，跳过 3~5 轮机械摸索并省 40%+ Token；
+  - 接管 `paused` / `deferred` 题目时自动内联前任 Agent 的全部推理日志 (`previous_logs`)、已有半成品脚本 (`existing_scripts`) 与最新官方公告 (`latest_notices`)，真正实现跨模型无缝接力。
+- **90 秒后台自动雷达 & 16:50 双保险自动备份**：
+  - `CcbPanel.exe` 后台每 90 秒温和同步新题、队友已解进度与官方 Hint，赛末最后 10 分钟自动静默导出一次第 5 条推理日志与 Write-up 初稿；
+  - `ccb submit` 内置提交前格式清洗与报错文本拦截，避免误触浪费 5 次提交机会。
 - **「暂缓攻坚」分区 (`deferred`)**：区分“能做但繁杂耗时”与“客观环境不可解”，中后期用 `--deferred` 集中复仇；闲置 10 分钟自动释放，支持面板一键释放交接。
 - **动态靶机全生命周期管理**：自动提取访问地址、端口与凭据，支持多子代理保护锁（`--wait` / `--force`）、一键延时续期（`ccb env extend`）与解题后自动回收。
 - **一键赛后收尾**：
@@ -42,7 +49,7 @@
 
 ### 1. 开箱即用下载（推荐 · Windows 免安装 Python）
 
-前往 [GitHub Releases](https://github.com/Ser1oux/ccb-cli/releases/latest) 下载 `ccb-cli-v0.1.0-windows-x64.zip` 并解压：
+前往 [GitHub Releases](https://github.com/Ser1oux/ccb-cli/releases/latest) 下载 `ccb-cli-v0.2.0-windows-x64.zip` 并解压：
 1. 双击运行 `CcbPanel.exe`（自动打开 `http://127.0.0.1:8766/`；多机联机协同请队长机双击 `启动队长主机面板(局域网多机).bat`）；
 2. 在浏览器登录 `ccb.xctf.org.cn` 完成图形验证与《参赛承诺书》，`F12 → Console` 执行 `copy(document.cookie)`，回到面板点「导入会话凭据」粘贴保存；
 3. 点「刷新赛项」切到目标赛项 → 点「⚡ 同步题单」；
@@ -78,6 +85,7 @@ uv run ccb dashboard --lan
 | 拉取并切换赛项 | `.\ccb.exe race list --human` / `.\ccb.exe race use <race_id>` |
 | 同步题单与官方公告 | `.\ccb.exe sync` / `.\ccb.exe sync --solved-only` / `.\ccb.exe race notices` |
 | 一血模式原子领题（离线） | `.\ccb.exe next --start --worker auto --offline-only --first-blood` |
+| 冠军 ROI 抢二血/三血领题 | `.\ccb.exe next --start --worker auto --strategy roi` |
 | 按方向分流领题 | `.\ccb.exe next --start --worker auto --category Web,Crypto,Reverse` |
 | 排除特定方向领题 | `.\ccb.exe next --start --worker auto --exclude-category Misc,Web,Crypto,Reverse` |
 | 复仇「暂缓攻坚」分区 | `.\ccb.exe next --start --worker auto --deferred` |

@@ -47,7 +47,7 @@ def main() -> None:
 
     mode_str = "【局域网队长主机 Hub 模式 0.0.0.0】" if host in ("0.0.0.0", "::") else "【单机模式】"
     print(f"信安竞赛·长城杯进度面板运行中 {mode_str}: {open_url}（数据目录: {cfg.root_dir}）")
-    uvicorn.run(create_app(cfg), host=host, port=port, log_level="warning")
+    uvicorn.run(create_app(cfg, enable_background_radar=True), host=host, port=port, log_level="warning")
 
 
 if __name__ == "__main__":
