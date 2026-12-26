@@ -3,6 +3,7 @@ name = "ccb-cli"
 version = "0.1.0"
 description = "AI-friendly CLI, multi-worker coordinator, Rule-5 reasoning log exporter, and real-time dashboard for 信安竞赛·长城杯 (ccb.xctf.org.cn)"
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",

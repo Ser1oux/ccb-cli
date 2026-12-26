@@ -1,28 +1,100 @@
 # ccb-cli — 信安竞赛·长城杯 AI 协同 CLI & 实时控制台
 
-面向 `ccb.xctf.org.cn`（第二十届全国大学生信息安全竞赛创新实践能力赛暨第四届“长城杯”网数智安全大赛）的独立 AI 友好 CLI 与实时 Web 进度面板，支持多子代理并发、暂缓攻坚分区、以及符合赛事第 5 条要求的完整大模型推理分析日志归档导出。
+> 面向 **第二十届全国大学生信息安全竞赛（创新实践能力赛）暨第四届“长城杯”网数智安全大赛（防护赛）** (`ccb.xctf.org.cn`) 的开源 AI-Friendly CLI、多 Agent 零撞题协同器与 **Nova Liquid Glass** 实时 Web 进度面板。
 
-## 特性一览
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab?logo=python&logoColor=white)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-d7ff65.svg)](./LICENSE)
+[![FastAPI](https://img.shields.io/badge/Dashboard-FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 
-- **纯 JSON CLI (`ccb.exe`)**：支持 `auth`、`race`、`sync`、`list`、`show`、`next`、`claim`、`workers`、`start`、`env`、`submit`、`defer`、`giveup`、`log`、`export-log`、`stats`。
-- **赛事第 5 条推理日志一等支持**：内置 `reasoning_logs` 表与 `logs/reasoning_audit.jsonl`，`ccb export-log` 一键导出裁判审查用 `Markdown + JSONL` 完整推理分析日志包。
-- **赛项一键切换**：通过公开事件接口自动拉取赛项列表，赛前可用演示赛联调，正式开赛后 `ccb race use <race_id>` 或面板下拉框一键切赛。
-- **多子代理并发保护**：SQLite WAL + `BEGIN IMMEDIATE` 原子领题锁、单靶机保护锁、跨进程温和限流、无锁 `Range` 断点续传下载。
-- **「暂缓攻坚」分区 (`deferred`)**：区分“能做但繁杂耗时”与“客观环境不可解”，支持 `--deferred` 集中复仇。
-- **局域网多机多 Agent 零撞题协同（Hub-and-Spoke）**：队长机运行 `CcbPanel.exe --lan`（监听 `0.0.0.0:8766`），各队员电脑执行 `ccb hub join http://<队长机IP>:8766 --machine PC-2`；全队多机多开 Agent 统一原子领题绝不撞题、共享靶机保护锁、自动汇聚全队第 5 条推理日志，同时每台电脑仍使用队员本人账号凭据（符合第 1 条）。
-- **独立实时进度面板 (`CcbPanel.exe`)**：默认运行于 `http://127.0.0.1:8766`（不与 `BugkuPanel.exe` 的 `8765` 端口冲突）。
+---
 
-## 快速上手（开发模式）
+## 合规声明
+
+本工具严格围绕允许合理使用大模型辅助参赛的官方规则设计：
+- **不绕过验证、不代签承诺书**：必须由参赛选手本人在浏览器完成 `ccb.xctf.org.cn` 登录、交互验证码与《参赛承诺书》确认，再导入个人会话凭据；
+- **完整推理日志归档（赛事第 5 条）**：内置 `ccb log` 与 `ccb export-log`，实时沉淀全队大模型推理分析日志并支持一键导出裁判审查包（Markdown + JSONL）；
+- **温和请求限流（赛事第 7 条）**：内置跨进程 HTTP 请求锁与最小请求间隔，严禁利用本工具扫描比赛平台或盲猜 Flag 刷接口。
+
+---
+
+## 核心特性
+
+- **AI 友好的纯 JSON CLI (`ccb.exe`)**：默认输出结构化 JSON（加 `--human` 切换终端表格），适配 Codex / Claude Code / Gemini CLI / Cursor / WorkBuddy / Antigravity 等任意 AI Coding Agent。
+- **单机多开 & 局域网多机零撞题**：
+  - 本地 SQLite WAL + `BEGIN IMMEDIATE` 原子领题锁（`--worker auto` 自动生成唯一代理 ID），多窗口并发绝不撞题、绝不重复做已解题；
+  - 支持 **局域网队长主机 Hub**（`CcbPanel.exe --lan` + 队员机 `ccb hub join http://<队长IP>:8766 --machine PC-2`）：多台电脑各自使用队员本人账号凭据，同时共享全局防撞题队列、共享动态靶机锁并自动汇总全队推理日志。
+- **一血优先模式 & 方向精准分流**：
+  - `--first-blood` / `--fb`：优先认领全场 `0` 解、分值从低到高的题目，配合快刀止损冲刺一血；
+  - `--category` / `--exclude-category`：支持逗号多选与中英别名（如 `Misc` / `杂项`、`Crypto` / `密码`、`Web`、`PWN` / `二进制`、`Reverse` / `逆向`、`Forensics` / `取证`），轻松实现多模型分工互补。
+- **「暂缓攻坚」分区 (`deferred`)**：区分“能做但繁杂耗时”与“客观环境不可解”，中后期用 `--deferred` 集中复仇；闲置 10 分钟自动释放，支持面板一键释放交接。
+- **动态靶机全生命周期管理**：自动提取访问地址、端口与凭据，支持多子代理保护锁（`--wait` / `--force`）、一键延时续期（`ccb env extend`）与解题后自动回收。
+- **一键赛后收尾**：
+  - `ccb export-log`：导出赛事第 5 条裁判审查用推理分析日志（Markdown + JSONL）；
+  - `ccb export-writeup`：自动汇总所有已解题的题干、Flag、推理日志与 `workspaces/` 中的解题脚本，生成规范 Write-up Markdown 初稿；
+  - `ccb doctor`：1 秒完成认证/JWT 剩余时间、赛项接口、多机 Hub 与本机常用 CTF Python 解题库体检。
+- **Nova Liquid Glass 实时监控面板 (`CcbPanel.exe`)**：
+  - 自托管离线 `Manrope` + `DM Mono` 字体与壁纸（零外部 CDN 请求），默认监听 `http://127.0.0.1:8766`；
+  - 内置 8 小时初赛倒计时、JWT 过期预警、甜甜圈进度环、多代理实时计时、面板手动提交 Flag、新官方公告/新题自动提醒，以及 4-Tab 一镜到底作战提示词一键复制卡片。
+
+---
+
+## 快速开始
+
+### 1. 开发模式运行
 
 ```powershell
 uv sync --extra dev
 uv run pytest -v
-uv run ccb race list --human
+
+# 启动实时进度面板（默认 http://127.0.0.1:8766）
 uv run ccb dashboard
+
+# 或开启局域网队长主机 Hub 模式（0.0.0.0:8766）
+uv run ccb dashboard --lan
 ```
 
-## 打包便携版 (`release/ccb.exe` + `release/CcbPanel.exe`)
+### 2. 打包 Windows 便携单文件版 (`release/ccb.exe` + `release/CcbPanel.exe`)
 
 ```powershell
 .\build_exe.ps1
 ```
+
+打包完成后，直接在 `release/` 目录双击 `CcbPanel.exe`（或多机协同双击 `启动队长主机面板(局域网多机).bat`），在浏览器打开 `http://127.0.0.1:8766/` 即可使用。
+
+---
+
+## 常用 CLI 命令速查
+
+| 场景 | 命令 |
+| --- | --- |
+| 赛前 1 秒一键体检 | `.\ccb.exe doctor --human` |
+| 导入浏览器会话凭据 | `.\ccb.exe auth import "<document.cookie 或 cr_jwttoken>"` |
+| 拉取并切换赛项 | `.\ccb.exe race list --human` / `.\ccb.exe race use <race_id>` |
+| 同步题单与官方公告 | `.\ccb.exe sync` / `.\ccb.exe sync --solved-only` / `.\ccb.exe race notices` |
+| 一血模式原子领题（离线） | `.\ccb.exe next --start --worker auto --offline-only --first-blood` |
+| 按方向分流领题 | `.\ccb.exe next --start --worker auto --category Web,Crypto,Reverse` |
+| 排除特定方向领题 | `.\ccb.exe next --start --worker auto --exclude-category Misc,Web,Crypto,Reverse` |
+| 复仇「暂缓攻坚」分区 | `.\ccb.exe next --start --worker auto --deferred` |
+| 动态靶机管理 | `.\ccb.exe env status` / `.\ccb.exe env extend` / `.\ccb.exe env stop` |
+| 提交 Flag | `.\ccb.exe submit <题目ID> "flag{...}"` |
+| 记录第 5 条推理日志 | `.\ccb.exe log <题目ID> --stage analysis --summary "结论" --content "详细过程"` |
+| 暂缓攻坚 / 客观放弃 | `.\ccb.exe defer <题目ID> --reason "卡点"` / `.\ccb.exe giveup <题目ID> --reason "原因"` |
+| 导出裁判日志 / Write-up | `.\ccb.exe export-log` / `.\ccb.exe export-writeup` |
+| 队员机加入队长 Hub | `.\ccb.exe hub join http://<队长机IP>:8766 --machine PC-2` |
+
+更多面向 AI Agent 的完整操作规范见 [AGENTS.md](./AGENTS.md)。
+
+---
+
+## 目录与隐私说明
+
+运行期产生的所有本地数据均已被 `.gitignore` 忽略，不会进入代码仓库：
+- `data/auth.json`：本地会话凭据（仅存本机，严禁外泄）
+- `data/ccb.db`：本地 SQLite 题目与日志库
+- `workspaces/`：单题附件与解题脚本目录
+- `exports/`：导出的第 5 条推理日志与 Write-up 初稿
+- `logs/reasoning_audit.jsonl`：追加式推理审计流水
+
+## License
+
+本项目基于 [MIT License](./LICENSE) 开源。
