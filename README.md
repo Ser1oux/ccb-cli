@@ -40,7 +40,15 @@
 
 ## 快速开始
 
-### 1. 开发模式运行
+### 1. 开箱即用下载（推荐 · Windows 免安装 Python）
+
+前往 [GitHub Releases](https://github.com/Ser1oux/ccb-cli/releases/latest) 下载 `ccb-cli-v0.1.0-windows-x64.zip` 并解压：
+1. 双击运行 `CcbPanel.exe`（自动打开 `http://127.0.0.1:8766/`；多机联机协同请队长机双击 `启动队长主机面板(局域网多机).bat`）；
+2. 在浏览器登录 `ccb.xctf.org.cn` 完成图形验证与《参赛承诺书》，`F12 → Console` 执行 `copy(document.cookie)`，回到面板点「导入会话凭据」粘贴保存；
+3. 点「刷新赛项」切到目标赛项 → 点「⚡ 同步题单」；
+4. 点顶部「✨ 作战提示词」一键复制（自动填入你本机解压路径），丢给任意 AI Agent 即可开打！
+
+### 2. 开发模式运行
 
 ```powershell
 uv sync --extra dev
@@ -53,13 +61,11 @@ uv run ccb dashboard
 uv run ccb dashboard --lan
 ```
 
-### 2. 打包 Windows 便携单文件版 (`release/ccb.exe` + `release/CcbPanel.exe`)
+### 3. 自行打包 Windows 便携单文件版 (`release/ccb.exe` + `release/CcbPanel.exe`)
 
 ```powershell
 .\build_exe.ps1
 ```
-
-打包完成后，直接在 `release/` 目录双击 `CcbPanel.exe`（或多机协同双击 `启动队长主机面板(局域网多机).bat`），在浏览器打开 `http://127.0.0.1:8766/` 即可使用。
 
 ---
 
