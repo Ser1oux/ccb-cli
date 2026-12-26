@@ -756,7 +756,7 @@
         <div style="min-width:0;">
           <div class="brand-title">
             信安竞赛·长城杯 AI 协同控制台
-            <span class="ver-pill mono" id="appVersion" title="当前 ccb-cli 版本">v0.3.0</span>
+            <span class="ver-pill mono" id="appVersion" title="当前 ccb-cli 版本">v0.3.6</span>
             <span class="live-dot">第5条合规日志</span>
             <span class="countdown-pill mono" id="contestCountdown" title="正式初赛 8 小时赛程倒计时">⏱ 加载中...</span>
           </div>
@@ -768,6 +768,7 @@
         <select id="raceSelect" onchange="switchRace()" title="切换当前赛项" style="max-width:210px;border-radius:999px;padding-left:14px;padding-right:14px;"></select>
         <button class="sm" onclick="syncRaces()" title="从官网刷新赛项列表">刷新赛项</button>
         <button id="btnHub" class="sm" onclick="toggleHubCard()" title="局域网多电脑多Agent防撞题联机">🌐 多机协同</button>
+        <button class="sm" onclick="runDoctorCheck()" title="1秒赛前体检：登录态/JWT、赛项接口、Hub、本机Python CTF库与WSL工具链">🩺 体检</button>
         <button id="btnAuth" class="account-btn" onclick="toggleAuthCard()">导入会话凭据</button>
         <button class="emerald" onclick="togglePromptCard()">✨ 作战提示词</button>
         <button class="violet" onclick="exportLogs()">📝 导出推理日志</button>
@@ -1487,6 +1488,90 @@ async function openDetail(id) {
   document.getElementById('detailModal').classList.add('open');
 }
 function closeModal() { document.getElementById('detailModal').classList.remove('open'); }
+
+async function copyTextQuick(txt, okMsg = '已复制到剪贴板！') {
+  try { await navigator.clipboard.writeText(txt); showToast(okMsg); }
+  catch { window.prompt('复制以下指令：', txt); }
+}
+
+async function runDoctorCheck() {
+  document.getElementById('modalTitle').textContent = '🩺 赛前 1 秒一键体检 (ccb doctor)';
+  document.getElementById('modalBody').innerHTML = '<div style="padding:18px 0;color:var(--muted);font-size:13.5px;">正在探测登录态 / JWT 有效期、赛项接口、多机 Hub、本机 Python CTF 库与 WSL Linux 工具链...</div>';
+  document.getElementById('detailModal').classList.add('open');
+  try {
+    const res = await fetch('/api/doctor');
+    const d = await res.json();
+    if (!res.ok) {
+      document.getElementById('modalBody').innerHTML = `<div style="color:var(--red);">体检接口报错：${esc(d.detail || res.status)}</div>`;
+      return;
+    }
+    const auth = d.auth || {};
+    const races = d.races || {};
+    const hub = d.hub || {};
+    const py = d.local_python || {};
+    const wsl = d.wsl || {};
+    const cliTools = d.cli_tools || {};
+    const readyTools = Object.entries(cliTools).filter(([, ok]) => ok).map(([k]) => k);
+    const missingMods = py.missing || [];
+    const recs = d.recommendations || [];
+    const pill = (ok, yesTxt, noTxt) => ok
+      ? `<span class="badge b-solved-cli">${esc(yesTxt)}</span>`
+      : `<span class="badge b-given_up">${esc(noTxt)}</span>`;
+    const rowStyle = 'display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:var(--nv-pill-bg);border:1px solid var(--border);margin-bottom:8px;font-size:13px;';
+    document.getElementById('modalBody').innerHTML = `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;margin-bottom:12px;background:${d.ready ? 'var(--nv-acid-soft)' : 'var(--yellow-soft)'};border:1px solid ${d.ready ? 'var(--nv-acid-border)' : 'rgba(255,159,10,0.4)'};">
+        <div style="font-weight:700;font-size:14px;color:${d.ready ? 'var(--nv-acid)' : 'var(--yellow)'};">
+          ${d.ready ? '✅ 赛前体检通过 · 随时可开打抢一血！' : '⚠️ 存在待处理项 · 请按下方建议处理'}
+        </div>
+        <button class="sm primary" onclick="runDoctorCheck()">↻ 重新体检</button>
+      </div>
+
+      <div style="${rowStyle}">
+        <div><strong>1. 登录态 & JWT 有效期</strong><div style="font-size:12px;color:var(--muted);margin-top:2px;">用户：${esc(auth.username || '-')} · ${esc(auth.message || '')}${auth.token_remaining_human ? ' · 剩余 ' + esc(auth.token_remaining_human) : ''}</div></div>
+        ${pill(!!auth.authenticated, '有效', '未登录')}
+      </div>
+
+      <div style="${rowStyle}">
+        <div><strong>2. 赛项接口连通性</strong><div style="font-size:12px;color:var(--muted);margin-top:2px;">拉取到 ${races.count || 0} 个赛项${races.error ? ' · 错误：' + esc(races.error) : ''}</div></div>
+        ${pill(!!races.ok, '连通正常', '拉取失败')}
+      </div>
+
+      <div style="${rowStyle}">
+        <div><strong>3. 局域网多机 Hub</strong><div style="font-size:12px;color:var(--muted);margin-top:2px;">${esc(hub.message || hub.hub_url || hub.mode || 'standalone')}</div></div>
+        <span class="badge ${hub.connected ? 'b-solved-cli' : 'b-todo'} mono">${esc(hub.mode || 'standalone')}</span>
+      </div>
+
+      <div style="${rowStyle}">
+        <div style="min-width:0;">
+          <strong>4. 本机 Python CTF 解题库</strong>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">Python ${esc(py.version || '未检测到')} · 已就绪 <strong class="mono">${py.installed_count || 0}/${py.total_checked || 0}</strong>${missingMods.length ? ' · 缺失：' + esc(missingMods.join(', ')) : '（全部齐备）'}</div>
+        </div>
+        ${pill(missingMods.length === 0 && (py.installed_count || 0) > 0, `${py.installed_count || 0}/${py.total_checked || 0} 齐备`, `缺 ${missingMods.length} 项`)}
+      </div>
+
+      <div style="${rowStyle}">
+        <div style="min-width:0;">
+          <strong>5. WSL Linux & 系统命令行工具</strong>
+          <div style="font-size:12px;color:var(--muted);margin-top:2px;">WSL：${wsl.available ? esc((wsl.distros || []).join(', ') + ' · ' + ((wsl.tools || []).join(', ') || '已就绪')) : '未安装发行版（可选）'} · 系统 CLI：${esc(readyTools.join(', ') || '-')}</div>
+        </div>
+        <span class="badge ${wsl.available ? 'b-solved-cli' : 'b-todo'}">${wsl.available ? 'WSL 就绪' : '可选'}</span>
+      </div>
+
+      <div style="margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--nv-input-bg);border:1px solid var(--border);">
+        <div style="font-size:12.5px;font-weight:700;margin-bottom:6px;">📋 体检建议与快捷指令</div>
+        <ul style="margin:0 0 10px;padding-left:18px;font-size:12.5px;color:var(--text-2);line-height:1.6;">
+          ${recs.map(r => `<li>${esc(r)}</li>`).join('')}
+        </ul>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <code class="mono" style="font-size:12px;padding:4px 8px;border-radius:8px;background:var(--nv-pill-bg);">.\\ccb.exe doctor --human</code>
+          <button class="sm" onclick="copyTextQuick('.\\\\ccb.exe doctor --human', '已复制体检命令！')">复制体检指令</button>
+          ${missingMods.length ? `<button class="sm emerald" onclick="copyTextQuick('.\\\\ccb.exe kit setup-env --python --human', '已复制一键装库命令！')">复制一键补齐 Python 库命令</button>` : ''}
+        </div>
+      </div>`;
+  } catch (e) {
+    document.getElementById('modalBody').innerHTML = `<div style="color:var(--red);">体检请求失败：${esc(e.message)}</div>`;
+  }
+}
 
 let activePromptTab = 'misc';
 let scaleAutoMode = true;
