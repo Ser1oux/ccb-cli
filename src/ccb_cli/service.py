@@ -15,7 +15,7 @@ from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError, 
 from .config import AppConfig, DEFAULT_CONTEST_END, DEFAULT_CONTEST_START, load_auth_data
 from .db import Database
 from .hub_client import HubClient, load_hub_config, save_hub_config
-from .recon import get_category_playbook, run_auto_recon, sanitize_text
+from .recon import detect_wsl_tools, get_category_playbook, run_auto_recon, sanitize_text
 
 
 CLOUD_DRIVE_HOSTS = (
@@ -2008,6 +2008,7 @@ class CcbService:
             t: bool(shutil.which(t))
             for t in ("python", "uv", "node", "git", "ffmpeg", "wsl", "7z", "tshark", "exiftool")
         }
+        wsl_info = detect_wsl_tools(force_refresh=True)
         missing_mods = [m for m, ok in py_mods.items() if not ok]
         recs: list[str] = []
         if not auth.get("authenticated"):
@@ -2016,6 +2017,8 @@ class CcbService:
             recs.append(f"JWT 凭据剩余 {format_duration(token_rem)}，建议立即重新从浏览器复制 Cookie 续期！")
         if missing_mods:
             recs.append(f"建议补充安装 Python 解题库：{', '.join(missing_mods)}")
+        if wsl_info.get("available") and wsl_info.get("missing"):
+            recs.append(f"检测到 WSL ({', '.join(wsl_info['distros'])})，可选补装 Linux 工具：{', '.join(wsl_info['missing'][:8])}")
         if not recs:
             recs.append("全部体检项通过，随时可开赛抢一血！")
 
@@ -2037,6 +2040,7 @@ class CcbService:
                 "missing": missing_mods,
                 "modules": py_mods,
             },
+            "wsl": wsl_info,
             "cli_tools": tools_check,
             "recommendations": recs,
         }

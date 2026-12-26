@@ -39,7 +39,7 @@
 - **一键赛后收尾**：
   - `ccb export-log`：导出赛事第 5 条裁判审查用推理分析日志（Markdown + JSONL）；
   - `ccb export-writeup`：自动汇总所有已解题的题干、Flag、推理日志与 `workspaces/` 中的解题脚本，生成规范 Write-up Markdown 初稿；
-  - `ccb doctor`：1 秒完成认证/JWT 剩余时间、赛项接口、多机 Hub 与本机常用 CTF Python 解题库体检。
+  - `ccb doctor`：1 秒完成认证/JWT 剩余时间、赛项接口、多机 Hub、本机常用 CTF Python 库及 **WSL Linux 工具链（Ubuntu/Kali）** 自动探测；当检测到已安装 WSL 时，`next --start` / `RECON.md` 会自动附带 `/mnt/...` 路径与可用 Linux 工具清单，Agent 可直接 `wsl <命令>` 调用 `gdb / readelf / binwalk / exiftool / tshark / steghide` 等原生工具。
 - **Nova Liquid Glass 实时监控面板 (`CcbPanel.exe`)**：
   - 自托管离线 `Manrope` + `DM Mono` 字体与壁纸（零外部 CDN 请求），默认监听 `http://127.0.0.1:8766`；
   - 内置 8 小时初赛倒计时、JWT 过期预警、甜甜圈进度环、多代理实时计时、面板手动提交 Flag、新官方公告/新题自动提醒，以及 4-Tab 一镜到底作战提示词一键复制卡片。
@@ -50,7 +50,7 @@
 
 ### 1. 开箱即用下载（推荐 · Windows 免安装 Python）
 
-前往 [GitHub Releases](https://github.com/Ser1oux/ccb-cli/releases/latest) 下载 `ccb-cli-v0.2.1-windows-x64.zip` 并解压：
+前往 [GitHub Releases](https://github.com/Ser1oux/ccb-cli/releases/latest) 下载 `ccb-cli-v0.2.2-windows-x64.zip` 并解压：
 1. 双击运行 `CcbPanel.exe`（自动打开 `http://127.0.0.1:8766/`；多机联机协同请队长机双击 `启动队长主机面板(局域网多机).bat`）；
 2. 在浏览器登录 `ccb.xctf.org.cn` 完成图形验证与《参赛承诺书》，`F12 → Console` 执行 `copy(document.cookie)`，回到面板点「导入会话凭据」粘贴保存；
 3. 点「刷新赛项」切到目标赛项 → 点「⚡ 同步题单」；

@@ -479,8 +479,12 @@ def test_championship_roi_recon_handoff_and_flag_guardrail(tmp_path: Path) -> No
     ok = svc.submit_flag("roi-1s", "`flag{roi_second_blood}`")
     assert ok["correct"] is True
 
-    # Surrogate Unicode sanitization gate + multi-model racing mode (race_solve)
-    from ccb_cli.recon import sanitize_text
+    # Surrogate Unicode sanitization gate + WSL path helper + multi-model racing mode (race_solve)
+    from ccb_cli.recon import detect_wsl_tools, sanitize_text, win_to_wsl_path
+
+    assert win_to_wsl_path(r"C:\Users\Demo\workspaces\q1") == "/mnt/c/Users/Demo/workspaces/q1"
+    wsl_probe = detect_wsl_tools()
+    assert isinstance(wsl_probe.get("available"), bool)
 
     dirty = sanitize_text({"name": "bad\ud800file\x00.png", "arr": ["ok", "x\udfffy"]})
     assert "\ud800" not in dirty["name"] and "\x00" not in dirty["name"]

@@ -861,6 +861,11 @@ def doctor_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类�
             console.print(f"[bold]认证状态:[/bold] {'[green]有效[/green]' if auth.get('authenticated') else '[red]未认证[/red]'} ({auth.get('username') or '-'}) · Token 剩余: {auth.get('token_remaining_human') or '未知'}")
             console.print(f"[bold]赛项发现:[/bold] {'[green]正常[/green]' if d['races'].get('ok') else '[red]失败[/red]'} · 当前赛项: {d['races'].get('active_race_id') or '-'}")
             console.print(f"[bold]本机 Python:[/bold] {py.get('version') or '未检测到'} ({py.get('installed_count')}/{py.get('total_checked')} 常用 CTF 库已就绪)" + (f" · 缺失: {', '.join(py.get('missing') or [])}" if py.get('missing') else ""))
+            wsl = d.get("wsl") or {}
+            if wsl.get("available"):
+                console.print(f"[bold]WSL Linux:[/bold] [green]已就绪[/green] ({', '.join(wsl.get('distros') or [])}) · 可用工具: {', '.join(wsl.get('tools') or []) or '待安装'}")
+            else:
+                console.print("[bold]WSL Linux:[/bold] [dim]未安装发行版（可选；已装 WSL/Kali 的机器会自动启用 Linux 二进制/取证工具）[/dim]")
             for r in d.get("recommendations") or []:
                 console.print(f"  -> {r}")
 

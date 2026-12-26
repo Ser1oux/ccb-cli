@@ -8,8 +8,11 @@ of boilerplate reconnaissance.
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import struct
+import subprocess
 import time
 import zipfile
 from pathlib import Path
@@ -19,6 +22,81 @@ import httpx
 
 
 _SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+_WSL_CACHE: dict[str, Any] | None = None
+_WSL_PROBE_TOOLS = (
+    "file", "strings", "readelf", "objdump", "gdb", "r2", "radare2",
+    "exiftool", "binwalk", "tshark", "7z", "steghide", "zsteg", "checksec", "python3",
+)
+
+
+def win_to_wsl_path(path: Path | str) -> str | None:
+    """Convert a Windows drive path like `C:\\foo\\bar` to `/mnt/c/foo/bar` for WSL commands."""
+    s = str(path).replace("\\", "/")
+    m = re.match(r"^([A-Za-z]):/(.*)$", s)
+    if not m:
+        return None
+    return f"/mnt/{m.group(1).lower()}/{m.group(2)}"
+
+
+def detect_wsl_tools(*, force_refresh: bool = False) -> dict[str, Any]:
+    """Safely detect installed WSL Linux distros & available native CTF tools (cached, <3s, safe when WSL is absent)."""
+    global _WSL_CACHE
+    if _WSL_CACHE is not None and not force_refresh:
+        return _WSL_CACHE
+
+    empty: dict[str, Any] = {
+        "available": False,
+        "distros": [],
+        "tools": [],
+        "missing": list(_WSL_PROBE_TOOLS),
+        "hint": "本机未安装 WSL 发行版（可选）；请直接使用本机 Python 工具链（pyelftools/capstone/pwntools/scapy/exifread/oletools 等）。",
+    }
+    if os.name != "nt" or not shutil.which("wsl"):
+        _WSL_CACHE = empty
+        return empty
+
+    try:
+        p_list = subprocess.run(["wsl", "-l", "-q"], capture_output=True, timeout=2.5)
+        if p_list.returncode != 0:
+            _WSL_CACHE = empty
+            return empty
+        raw_out = p_list.stdout
+        text = raw_out.decode("utf-16-le", errors="ignore") if b"\x00" in raw_out else raw_out.decode("utf-8", errors="ignore")
+        distros = [
+            ln.strip().lstrip("\ufeff")
+            for ln in text.splitlines()
+            if ln.strip() and not ln.strip().lower().startswith("docker-desktop")
+        ]
+        if not distros:
+            _WSL_CACHE = empty
+            return empty
+    except Exception:
+        _WSL_CACHE = empty
+        return empty
+
+    # Probe native Linux CTF tools inside default WSL distro in a single shell invocation
+    found: list[str] = []
+    try:
+        probe_cmd = "for t in " + " ".join(_WSL_PROBE_TOOLS) + '; do command -v "$t" >/dev/null 2>&1 && echo "$t"; done'
+        p_tools = subprocess.run(["wsl", "-e", "bash", "-lc", probe_cmd], capture_output=True, text=True, timeout=4.0)
+        if p_tools.returncode == 0:
+            found = [ln.strip() for ln in p_tools.stdout.splitlines() if ln.strip() in _WSL_PROBE_TOOLS]
+    except Exception:
+        pass
+
+    missing = [t for t in _WSL_PROBE_TOOLS if t not in found]
+    res: dict[str, Any] = {
+        "available": True,
+        "distros": distros,
+        "tools": found,
+        "missing": missing,
+        "hint": (
+            f"检测到 WSL Linux 发行版 ({', '.join(distros)})！可直接用 `wsl <命令>` 调用原生 Linux 工具"
+            + (f"（已就绪: {', '.join(found)}）" if found else "（建议在 WSL 内安装 binutils/gdb/exiftool/binwalk/tshark/p7zip-full）")
+        ),
+    }
+    _WSL_CACHE = res
+    return res
 
 
 def sanitize_text(value: Any) -> Any:
@@ -368,6 +446,20 @@ def run_auto_recon(
         for cp in code_previews:
             md.extend([f"### `{cp['file']}`", "", "```", cp["content"], "```", ""])
 
+    wsl_info = detect_wsl_tools()
+    wsl_ws_path = win_to_wsl_path(workspace_dir) if wsl_info.get("available") else None
+    if wsl_info.get("available"):
+        md.extend(
+            [
+                "## WSL Linux Toolchain Ready",
+                "",
+                f"- Distros: `{', '.join(wsl_info.get('distros') or [])}`",
+                f"- WSL Workspace Path: `{wsl_ws_path or workspace_dir}`",
+                f"- Available Tools: `{', '.join(wsl_info.get('tools') or []) or 'none probed'}`",
+                "",
+            ]
+        )
+
     recon_path = workspace_dir / "RECON.md"
     try:
         recon_path.write_text("\n".join(md), encoding="utf-8")
@@ -383,5 +475,12 @@ def run_auto_recon(
             "summary_lines": summary_lines[:20],
             "web_probe": web_probe,
             "code_previews": code_previews,
+            "wsl": {
+                "available": bool(wsl_info.get("available")),
+                "workspace_path": wsl_ws_path,
+                "tools": wsl_info.get("tools") or [],
+            }
+            if wsl_info.get("available")
+            else None,
         }
     )
