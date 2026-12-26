@@ -18,6 +18,67 @@ from typing import Any
 import httpx
 
 
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
+
+
+def sanitize_text(value: Any) -> Any:
+    """Strip lone UTF-16 surrogates & NUL bytes recursively so malformed CTF filenames never crash JSON/LLM APIs."""
+    if isinstance(value, str):
+        return _SURROGATE_RE.sub("\ufffd", value).replace("\x00", "")
+    if isinstance(value, list):
+        return [sanitize_text(v) for v in value]
+    if isinstance(value, dict):
+        return {sanitize_text(k): sanitize_text(v) for k, v in value.items()}
+    return value
+
+
+def get_category_playbook(category: str) -> list[str]:
+    """Concise, high-leverage per-category CTF checklist (inspired by Excalibur skills & BoxPwnr)."""
+    c = (category or "").lower()
+    base_rule = "【3次验证换假设铁律】同一思路连续失败3次，禁止死磕，立刻 ccb log 换全新假设或 defer。"
+    if any(k in c for k in ("crypto", "密码")):
+        return [
+            "优先检查参数规模与数学弱点：RSA(低指数/共模/Wiener/Fermat/已知高位Coppersmith/Pollard p-1)、ECC(奇异/光滑/Smart攻击)、格(LLL/CVP)、PRNG/MT19937状态恢复。",
+            "先读题面源码中的加密结构与可复用密钥/IV/Nonce（ECB块替换、CBC字节翻转/Padding Oracle、CTR/GCM Nonce重用）。",
+            "古典/编码混合先判熵值与字符集（Base家族/维吉尼亚/仿射/栅栏/摩斯），用本地 sympy/gmpy2/z3/pycryptodome 秒解。",
+            base_rule,
+        ]
+    if "web" in c:
+        return [
+            "先看 RECON.md 中的首屏指纹（Server/X-Powered-By/Cookie/HTML注释/前端JS源码），定位技术栈与路由。",
+            "高命中漏洞优先级：源码/备份泄露 -> 认证逻辑/JWT伪造/越权 -> SQLi/SSTI/反序列化(PHP/Python pickle/Java)/原型链污染 -> SSRF/LFI/路径穿越/命令注入。",
+            "仅针对题目动态靶机验证，严禁扫描比赛平台；用 Python requests 写可复现脚本并顺手记录 ccb log。",
+            base_rule,
+        ]
+    if any(k in c for k in ("pwn", "二进制")):
+        return [
+            "先用 RECON.md + pyelftools/capstone 查架构(32/64)、PIE/NX/Canary/RELRO 与 libc 版本线索。",
+            "优先定位栈溢出(ret2text/ret2libc/ROP/栈迁移)、格式化字符串(任意读写)、堆利用(UAF/Tcache/Fastbin)或整数溢出。",
+            "本地先构造最小崩溃/泄露 PoC，确认偏移与远程对齐后再打动态靶机（注意 env extend 续期）。",
+            base_rule,
+        ]
+    if any(k in c for k in ("rev", "逆向")):
+        return [
+            "先判文件类型（ELF/PE/.pyc/APK/WASM/Go/Rust/UPX加壳），查明文字符串与关键校验函数交叉引用。",
+            "静态算法逆向优先识别魔改 Base64/RC4/TEA/XTEA/XXTEA/AES/SM4 与自实现 VM，能用 z3-solver 符号约束求解绝不手推。",
+            "若是 .pyc/JS/C#/APK 优先反编译还原可读源码，对照加密逻辑写逆向脚本验证。",
+            base_rule,
+        ]
+    if any(k in c for k in ("forensic", "取证", "应急", "流量", "pcap")):
+        return [
+            "流量包(PCAP/PCAPNG)优先追踪 HTTP 导出对象、WebShell 通信(冰蝎/哥斯拉/蚁剑)、FTP/SMTP/ICMP/DNS 隐蔽信道与 TLS 密钥日志。",
+            "日志/磁盘/内存取证先 grep 关键字、时间线异常、Base64/PowerShell 编码命令、注册表/进程/持久化启动项。",
+            "Office/PDF/压缩包文档用 openpyxl/python-docx/oletools/pypdf 检查隐藏表、宏代码、批注、元数据与嵌入对象。",
+            base_rule,
+        ]
+    return [
+        "先查 RECON.md 真实文件头/伪后缀/尾藏ZIP/PNG IEND后附加数据/明文Base64线索。",
+        "图片隐写依次查：文件尾附加/宽高CRC修复 -> EXIF(exifread) -> LSB/通道位平面(PIL/numpy) -> 盲水印/频域FFT/二维码反色补定位。",
+        "音频/压缩包依次查：频谱图/摩斯/DTMF/LSB -> 伪加密/明文攻击/弱口令字典/CRC32爆破；嵌套编码用脚本自动剥洋葱。",
+        base_rule,
+    ]
+
+
 MAGIC_SIGS: list[tuple[bytes, str, set[str]]] = [
     (b"\x89PNG\r\n\x1a\n", "PNG image", {".png"}),
     (b"\xff\xd8\xff", "JPEG image", {".jpg", ".jpeg"}),
@@ -313,12 +374,14 @@ def run_auto_recon(
     except OSError:
         pass
 
-    return {
-        "recon_path": str(recon_path),
-        "elapsed_sec": round(time.time() - t0, 2),
-        "files_scanned": len(files_info),
-        "instant_hits": instant_hits,
-        "summary_lines": summary_lines[:20],
-        "web_probe": web_probe,
-        "code_previews": code_previews,
-    }
+    return sanitize_text(
+        {
+            "recon_path": str(recon_path),
+            "elapsed_sec": round(time.time() - t0, 2),
+            "files_scanned": len(files_info),
+            "instant_hits": instant_hits,
+            "summary_lines": summary_lines[:20],
+            "web_probe": web_probe,
+            "code_previews": code_previews,
+        }
+    )

@@ -17,6 +17,7 @@ from rich.table import Table
 
 from .ccb_client import AuthRequiredError, CcbError, SceneBusyError
 from .config import AppConfig
+from .recon import sanitize_text
 from .service import CcbService
 
 
@@ -57,19 +58,22 @@ def _emit(
     human: bool = False,
     human_render: Callable[[Any], None] | None = None,
 ) -> None:
+    clean = sanitize_text(data)
     if human and human_render is not None:
-        human_render(data)
+        human_render(clean)
         return
-    print(json.dumps({"ok": ok, "command": command, "data": data}, ensure_ascii=False, indent=2))
+    print(json.dumps({"ok": ok, "command": command, "data": clean}, ensure_ascii=False, indent=2))
 
 
 def _handle_error(command: str, exc: Exception, human: bool) -> None:
     err_type = type(exc).__name__
-    payload: dict[str, Any] = {"ok": False, "command": command, "error_type": err_type, "error": str(exc)}
+    payload: dict[str, Any] = sanitize_text(
+        {"ok": False, "command": command, "error_type": err_type, "error": str(exc)}
+    )
     if isinstance(exc, SceneBusyError) and exc.active_scene:
-        payload["active_scene"] = exc.active_scene
+        payload["active_scene"] = sanitize_text(exc.active_scene)
     if human:
-        console.print(f"[bold red]{err_type}:[/bold red] {exc}")
+        console.print(f"[bold red]{err_type}:[/bold red] {payload['error']}")
     else:
         print(json.dumps(payload, ensure_ascii=False, indent=2))
     raise typer.Exit(code=2 if isinstance(exc, AuthRequiredError) else 1)
@@ -569,6 +573,24 @@ def start_cmd(
         _emit("start", res, human=human)
     except Exception as exc:
         _handle_error("start", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("race-solve")
+def race_solve_cmd(
+    challenge_id: str = typer.Argument(..., help="高分难题 ID 或前 8 位前缀"),
+    worker: str = typer.Option("auto", "--worker", "-w", help="当前赛马模型标识（如 codex-race / zcode-race / kimi-race）"),
+    no_download: bool = typer.Option(False, "--no-download", help="不自动下载附件"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """多模型赛马攻坚模式（用于后半场高分防AK题）：允许多个不同模型在独立子目录 race_<worker>/ 并发攻克同一题，谁先出 Flag 谁赢！"""
+    svc = _get_service()
+    try:
+        res = svc.race_solve(challenge_id, worker_id=_resolve_worker(worker), download=not no_download)
+        _emit("race-solve", res, human=human)
+    except Exception as exc:
+        _handle_error("race-solve", exc, human)
     finally:
         svc.close()
 

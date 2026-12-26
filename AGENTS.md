@@ -56,7 +56,10 @@
      .\ccb.exe next --start --worker sub-1 --offline-only --first-blood
      ```
    - **中盘冠军 ROI 抢二血/三血模式（强烈推荐）**：将 `--first-blood` 换为 `--strategy roi`（优先认领刚出现 1~2 解、已验证可解且带二血/三血加分的题，再按动态高分值扫荡）；
-   - **充分利用零 Token 自动侦察与接力记忆包**：`next --start` 返回的 JSON 已自带 `recon`（文件真实类型/伪后缀/尾藏ZIP/小源码预览/Web首屏指纹，同时落盘 `RECON.md`）、`handoff`（前任 Agent 留下的全部 `previous_logs` 与 `existing_scripts`）及 `latest_notices`（最新官方 Hint），第一轮直接读取并切入核心解题！
+   - **充分利用零 Token 自动侦察、方向 Playbook 与接力记忆包**：`next --start` 返回的 JSON 已自带 `recon`（文件真实类型/伪后缀/尾藏ZIP/小源码预览/Web首屏指纹，同时落盘 `RECON.md`）、`playbook`（按题型定制的高命中速查单）、`handoff`（前任 Agent 留下的全部 `previous_logs` 与 `existing_scripts`）及 `latest_notices`（最新官方 Hint），第一轮直接读取并切入核心解题！
+   - **3 次验证换假设铁律**：同一个思路连续验证失败 3 次，严禁死磕消耗上下文，立刻写一条 `ccb log` 切换全新假设或 `defer` 交接。
+   - **赛末高分题多模型赛马 (`race-solve`)**：最后 2 小时若场上只剩少数最高分 `deferred` 硬骨头，多个不同模型可并发执行 `.\ccb.exe race-solve <ID> --worker <模型名>-race`，各自在独立子目录 `race_<worker>/` 互不覆盖地赛马攻克，谁先 `submit` 成功即全队得分！
+   - **本机常用 CTF 工具提示**：本机 Python 已预装 `pycryptodome / gmpy2 / sympy / z3 / pwntools / capstone / pyelftools / scapy / Pillow / cv2 / openpyxl / python-docx / exifread / oletools / pypdf / py7zr / rarfile / qrcode / jwt` 等全套库，无需重复安装。
 
 3. **每个子代理单题闭环**：
    - 在返回的 `workspace_path` 内独立分析题目，关键节点用 `.\ccb.exe log <ID> --stage ... --content "..."` 记录推理日志；

@@ -15,7 +15,7 @@ from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError, 
 from .config import AppConfig, DEFAULT_CONTEST_END, DEFAULT_CONTEST_START, load_auth_data
 from .db import Database
 from .hub_client import HubClient, load_hub_config, save_hub_config
-from .recon import run_auto_recon
+from .recon import get_category_playbook, run_auto_recon, sanitize_text
 
 
 CLOUD_DRIVE_HOSTS = (
@@ -855,23 +855,147 @@ class CcbService:
             race_id=rid,
             now=stamp,
         )
-        return {
-            "already_solved": False,
-            "auto_skipped": False,
-            "worker_id": q_worker,
-            "challenge": self._serialize_challenge(fresh, now=stamp),
-            "workspace_path": str(ws),
-            "downloaded_files": downloaded_files,
-            "downloaded_files_info": self._inspect_downloaded_files(downloaded_files),
-            "download_warning": download_warning,
-            "scene": scene_info,
-            "scene_busy": scene_busy,
-            "scene_warning": scene_warning,
-            "recon": recon_report,
-            "handoff": handoff,
-            "latest_notices": latest_notices,
-            "auto_paused_challenges": auto_paused,
-        }
+        return sanitize_text(
+            {
+                "already_solved": False,
+                "auto_skipped": False,
+                "worker_id": q_worker,
+                "challenge": self._serialize_challenge(fresh, now=stamp),
+                "workspace_path": str(ws),
+                "downloaded_files": downloaded_files,
+                "downloaded_files_info": self._inspect_downloaded_files(downloaded_files),
+                "download_warning": download_warning,
+                "scene": scene_info,
+                "scene_busy": scene_busy,
+                "scene_warning": scene_warning,
+                "recon": recon_report,
+                "playbook": get_category_playbook(fresh["category"]),
+                "handoff": handoff,
+                "latest_notices": latest_notices,
+                "auto_paused_challenges": auto_paused,
+            }
+        )
+
+    def race_solve(
+        self,
+        id_or_prefix: str,
+        *,
+        worker_id: str = "racer",
+        download: bool = True,
+    ) -> dict[str, Any]:
+        """Multi-model racing mode (inspired by verialabs/ctf-agent BSidesSF 1st-place):
+        Allows multiple AI models to attack the SAME hard/deferred challenge in parallel,
+        each inside its own isolated `race_<worker>/` directory without clobbering files
+        or kicking off other racers. First model to submit the correct flag wins!
+        """
+        self.reconcile_idle()
+        ch = self._resolve_ch(id_or_prefix)
+        cid = ch["id"]
+        rid = ch["race_id"]
+        try:
+            ch = self.refresh_detail(cid, race_id=rid)
+        except AuthRequiredError:
+            raise
+        except CcbError:
+            pass
+
+        q_worker = self._qualify_worker(worker_id)
+        if ch["remote_solved"] or ch["status"] == "solved":
+            return sanitize_text(
+                {
+                    "already_solved": True,
+                    "already_solved_by_team": True,
+                    "worker_id": q_worker,
+                    "message": f"题目 {ch['title']} 已被解出，无需赛马。",
+                    "challenge": self._serialize_challenge(ch),
+                }
+            )
+
+        ws = self._write_workspace(ch, [])
+        downloaded_files: list[str] = []
+        download_warning: str | None = None
+        if download and ch.get("attachment_url"):
+            try:
+                p = self.client.download_attachment(
+                    ch["attachment_url"],
+                    ws / "attachments",
+                    suggested_name=ch.get("attachment_name"),
+                )
+                downloaded_files.append(str(p))
+            except Exception as exc:
+                download_warning = str(exc)
+        ws = self._write_workspace(ch, downloaded_files)
+
+        # Create isolated per-racer work directory inside shared challenge workspace
+        racer_dir = ws / f"race_{slugify(q_worker, max_len=24)}"
+        racer_dir.mkdir(parents=True, exist_ok=True)
+
+        # Gather all clues & scripts across previous attempts / sibling racers
+        prior_logs = [
+            {
+                "timestamp": _fmt_iso(l["created_at"]),
+                "worker_id": l.get("worker_id"),
+                "stage": l["stage"],
+                "summary": l["summary"],
+                "content": l["content"][:1500],
+            }
+            for l in self.db.list_reasoning_logs(challenge_id=cid, limit=30)
+        ]
+        existing_scripts: list[dict[str, Any]] = []
+        script_exts = {".py", ".sh", ".js", ".ts", ".c", ".cpp", ".go", ".rb", ".sage", ".ps1"}
+        for sp in sorted(ws.rglob("*")):
+            if sp.is_file() and sp.suffix.lower() in script_exts and not str(sp.relative_to(ws)).startswith("attachments"):
+                try:
+                    existing_scripts.append({"file": str(sp.relative_to(ws)).replace("\\", "/"), "size": sp.stat().st_size})
+                except OSError:
+                    pass
+
+        cur_scene = self.db.get_active_scene()
+        scene_info = self._serialize_scene(cur_scene) if (cur_scene and cur_scene["challenge_id"] == cid) else None
+        recon_report = run_auto_recon(ws, target_url=(scene_info or {}).get("target_url"))
+        latest_notices = [
+            {"title": n["title"], "content": n["content"], "created_time": n.get("created_time")}
+            for n in self.db.list_notices(race_id=rid, limit=3)
+        ]
+
+        now = time.time()
+        # Only flip todo/paused/deferred -> in_progress; never kick off an already-running primary worker
+        if ch["status"] in ("todo", "paused", "deferred"):
+            self.db.update_challenge_fields(
+                cid,
+                status="in_progress",
+                worker_id=q_worker,
+                workspace_path=str(ws),
+                active_session_start=now,
+                last_activity_at=now,
+                started_at=ch["started_at"] or now,
+                updated_at=now,
+            )
+        else:
+            self.db.update_challenge_fields(cid, last_activity_at=now, updated_at=now)
+        fresh = self.db.get_challenge(cid) or ch
+        self.db.log_event("race", f"[赛马 {q_worker}] 加入并发攻坚 {ch['title']} (独立目录: {racer_dir.name})", race_id=rid, challenge_id=cid, now=now)
+        return sanitize_text(
+            {
+                "race_mode": True,
+                "already_solved": False,
+                "worker_id": q_worker,
+                "challenge": self._serialize_challenge(fresh, now=now),
+                "shared_workspace_path": str(ws),
+                "racer_dir": str(racer_dir),
+                "downloaded_files": downloaded_files,
+                "download_warning": download_warning,
+                "scene": scene_info,
+                "recon": recon_report,
+                "playbook": get_category_playbook(fresh["category"]),
+                "handoff": {
+                    "previous_skip_reason": ch.get("skip_reason"),
+                    "previous_logs": prior_logs,
+                    "existing_scripts": existing_scripts,
+                },
+                "latest_notices": latest_notices,
+            }
+        )
 
     def claim_next_and_start(
         self,

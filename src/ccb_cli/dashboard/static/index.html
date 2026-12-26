@@ -1432,8 +1432,8 @@ function buildPromptText(kind) {
 1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync 与 .\\ccb.exe race notices（若 auth 未通过立即停止提醒我导入 Cookie）。
 2. 阶段 1 · 开赛抢一血（前 90 分钟）：
    - 循环执行：.\\ccb.exe next --start --worker codex-1 --offline-only --category Misc --first-blood
-   - 善用零 Token 自动侦察：领题返回的 JSON 已直接包含 recon（含文件真实类型/伪后缀/尾藏ZIP/明文线索/小源码预览与 RECON.md）、latest_notices（最新官方 Hint）以及 handoff（前任日志与半成品脚本），第一轮直接切入核心分析！
-   - 单题快刀止损：6~8 分钟无明确突破口立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试方向" 归入「暂缓攻坚」分区，秒切下一题抢一血！
+   - 善用零 Token 自动侦察：领题返回的 JSON 已直接包含 recon（含文件真实类型/伪后缀/尾藏ZIP/明文线索/小源码预览与 RECON.md）、playbook（方向速查清单）、latest_notices（最新官方 Hint）以及 handoff（前任日志与半成品脚本），第一轮直接切入核心分析！
+   - 3次验证换假设 & 快刀止损：同一思路连续验证失败 3 次严禁死磕，必须换全新假设；前 90 分钟单题 6~8 分钟无明确突破口立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试方向" 归入「暂缓攻坚」分区，秒切下一题抢一血！
 3. 阶段 2 · 中盘冠军 ROI 抢二血/三血与高分扫荡（0 解题清完后）：
    - 切换冠军 ROI 策略：.\\ccb.exe next --start --worker codex-1 --offline-only --category Misc --strategy roi（优先抢 1~2 解已验证可解的二血/三血加分题，再打动态高分题），单题限时放宽至 15~20 分钟。
    - 每解出 3 题或每隔 ~20 分钟执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices（自动跳过队友已解题目，第一时间吃掉新放出的题与官方 Hint）。
@@ -1461,7 +1461,7 @@ function buildPromptText(kind) {
 【全自动 8 小时四阶段作战循环】：
 1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync 与 .\\ccb.exe race notices（若 auth 未通过立即停止提醒我导入 Cookie）。
 2. 阶段 1 · 开赛抢一血（前 90 分钟）：
-   - 全线带 --first-blood 优先抢 0 解题；直接读取返回 JSON 中的 recon（含 Web 首屏指纹/ELF属性/小源码预览与 RECON.md）和 latest_notices，跳过机械摸索；单题限时 6~8 分钟，无清晰突破口立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试思路" 归入「暂缓攻坚」分区，秒切下一题！
+   - 全线带 --first-blood 优先抢 0 解题；直接读取返回 JSON 中的 recon（含 Web 首屏指纹/ELF属性/小源码预览与 RECON.md）、playbook（方向检查单）和 latest_notices，跳过机械摸索；遵循「同假设 3 错强制换方向」铁律，前 90 分钟单题限时 6~8 分钟，无清晰突破口立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试思路" 归入「暂缓攻坚」分区，秒切下一题！
 3. 阶段 2 · 中盘冠军 ROI 抢二血/三血与高分扫荡（0 解题清完后）：
    - 改为 --strategy roi（优先打 1~2 解已验证可解且带二血/三血加分的题，再打动态高分题），单题限时 15~20 分钟；动态靶机剩余时间不足时可执行 .\\ccb.exe env extend 续期。
    - 每解出 3 题或每隔 ~20 分钟执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices（自动同步队友解出进度与官方 Hint）。
@@ -1489,7 +1489,7 @@ function buildPromptText(kind) {
 1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync 与 .\\ccb.exe race notices（若 auth 未通过立即停止提醒我导入 Cookie）。
 2. 阶段 1 · 省额度快刀抢一血（前 90 分钟）：
    - 循环执行：.\\ccb.exe next --start --worker kimi-1 --exclude-category Misc,Web,Crypto,Reverse --first-blood
-   - 极致省 Token：直接看领题返回的 recon（零 Token 自动侦察报告 + 小源码预览）和 latest_notices，不要再跑无意义的 ls/file/cat 大文件！每题限时 5~6 分钟，一卡壳立刻先用 .\\ccb.exe log <ID> --stage note --worker kimi-1 --summary "已定位信息" --content "<把已找到的线索写清楚>"，再执行 .\\ccb.exe defer <ID> --reason "卡点简述" 切下一题——ZCode 接手时会自动收到你的 handoff 线索包直接秒杀！
+   - 极致省 Token：直接看领题返回的 recon（零 Token 自动侦察报告 + 小源码预览）、playbook 与 latest_notices，不要再跑无意义的 ls/file/cat 大文件！同一假设验证失败 3 次强制换思路，每题限时 5~6 分钟，一卡壳立刻先用 .\\ccb.exe log <ID> --stage note --worker kimi-1 --summary "已定位信息" --content "<把已找到的线索写清楚>"，再执行 .\\ccb.exe defer <ID> --reason "卡点简述" 切下一题——ZCode 接手时会自动收到你的 handoff 线索包直接秒杀！
 3. 阶段 2 · 中盘冠军 ROI 扫荡（0 解题清完后）：
    - 改为 --strategy roi 继续循环 --exclude-category Misc,Web,Crypto,Reverse，优先抢 1~2 解二血/三血加分题，单题限时 12~15 分钟；每解出 3 题执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices。
    - 如果感觉额度快耗尽：立刻把手里未做完的题执行 .\\ccb.exe pause <ID>（并补一条 ccb log 留下已有进展），方便 ZCode 无缝接手！

@@ -478,5 +478,24 @@ def test_championship_roi_recon_handoff_and_flag_guardrail(tmp_path: Path) -> No
     assert bad["wrong_attempts"] == 0
     ok = svc.submit_flag("roi-1s", "`flag{roi_second_blood}`")
     assert ok["correct"] is True
+
+    # Surrogate Unicode sanitization gate + multi-model racing mode (race_solve)
+    from ccb_cli.recon import sanitize_text
+
+    dirty = sanitize_text({"name": "bad\ud800file\x00.png", "arr": ["ok", "x\udfffy"]})
+    assert "\ud800" not in dirty["name"] and "\x00" not in dirty["name"]
+    assert "\udfff" not in dirty["arr"][1]
+
+    fake.correct_flags["roi-0s-hard"] = "flag{racer_won}"
+    rc1 = svc.race_solve("roi-0s-hard", worker_id="codex-race", download=False)
+    rc2 = svc.race_solve("roi-0s-hard", worker_id="zcode-race", download=False)
+    assert rc1["race_mode"] is True and rc2["race_mode"] is True
+    assert rc1["racer_dir"] != rc2["racer_dir"]
+    assert Path(rc1["racer_dir"]).is_dir() and Path(rc2["racer_dir"]).is_dir()
+    assert len(rc1["playbook"]) >= 3
+    win = svc.submit_flag("roi-0s-hard", "flag{racer_won}")
+    assert win["correct"] is True
+    after = svc.race_solve("roi-0s-hard", worker_id="kimi-race", download=False)
+    assert after["already_solved"] is True
     svc.close()
 

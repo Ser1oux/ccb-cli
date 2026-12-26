@@ -27,8 +27,9 @@
   - `--first-blood` / `--fb`：开赛黄金期优先认领全场 `0` 解、分值从低到高的题目冲刺一血；
   - `--strategy roi`：冠军 ROI 调度——优先认领刚出现 `1~2` 解（已验证可解且带二血/三血加分）的题，其次 `0` 解低分题，再按动态期望分值排序；
   - `--category` / `--exclude-category`：支持逗号多选与中英别名（如 `Misc` / `杂项`、`Crypto` / `密码`、`Web`、`PWN` / `二进制`、`Reverse` / `逆向`、`Forensics` / `取证`），轻松实现多模型分工互补。
-- **2 秒零 Token 自动侦察 (`RECON.md`) + 跨模型接力记忆包 (`handoff`)**：
-  - 每次 `next --start` 自动在 2 秒内完成文件 Magic Bytes 真实类型/伪后缀检测、图片尾藏 ZIP/PNG 异常检测、ELF 架构与保护机制、PCAP HTTP/文件名速扫、小源码预览与 Web 单次首屏指纹，直接随 JSON 返回，跳过 3~5 轮机械摸索并省 40%+ Token；
+- **赛末多模型赛马 (`ccb race-solve`)**：借鉴 BSidesSF 夺冠架构，后半场针对少数高分防 AK 题，允许多个不同模型在独立子目录 `race_<worker>/` 并发赛马攻坚，谁先出 Flag 谁赢。
+- **2 秒零 Token 自动侦察 (`RECON.md`) + 方向 Playbook + 脏编码清洗闸门 + 跨模型接力记忆包 (`handoff`)**：
+  - 每次 `next --start` 自动在 2 秒内完成文件 Magic Bytes 真实类型/伪后缀检测、图片尾藏 ZIP/PNG 异常检测、ELF 架构与保护机制、PCAP HTTP/文件名速扫、小源码预览与 Web 单次首屏指纹，同时按题型附带精简速查清单 (`playbook`) 并自动清洗孤立 Unicode 代理字符防止畸形文件名导致崩溃；
   - 接管 `paused` / `deferred` 题目时自动内联前任 Agent 的全部推理日志 (`previous_logs`)、已有半成品脚本 (`existing_scripts`) 与最新官方公告 (`latest_notices`)，真正实现跨模型无缝接力。
 - **90 秒后台自动雷达 & 16:50 双保险自动备份**：
   - `CcbPanel.exe` 后台每 90 秒温和同步新题、队友已解进度与官方 Hint，赛末最后 10 分钟自动静默导出一次第 5 条推理日志与 Write-up 初稿；
@@ -49,7 +50,7 @@
 
 ### 1. 开箱即用下载（推荐 · Windows 免安装 Python）
 
-前往 [GitHub Releases](https://github.com/Ser1oux/ccb-cli/releases/latest) 下载 `ccb-cli-v0.2.0-windows-x64.zip` 并解压：
+前往 [GitHub Releases](https://github.com/Ser1oux/ccb-cli/releases/latest) 下载 `ccb-cli-v0.2.1-windows-x64.zip` 并解压：
 1. 双击运行 `CcbPanel.exe`（自动打开 `http://127.0.0.1:8766/`；多机联机协同请队长机双击 `启动队长主机面板(局域网多机).bat`）；
 2. 在浏览器登录 `ccb.xctf.org.cn` 完成图形验证与《参赛承诺书》，`F12 → Console` 执行 `copy(document.cookie)`，回到面板点「导入会话凭据」粘贴保存；
 3. 点「刷新赛项」切到目标赛项 → 点「⚡ 同步题单」；
@@ -89,6 +90,7 @@ uv run ccb dashboard --lan
 | 按方向分流领题 | `.\ccb.exe next --start --worker auto --category Web,Crypto,Reverse` |
 | 排除特定方向领题 | `.\ccb.exe next --start --worker auto --exclude-category Misc,Web,Crypto,Reverse` |
 | 复仇「暂缓攻坚」分区 | `.\ccb.exe next --start --worker auto --deferred` |
+| 多模型并发赛马高分题 | `.\ccb.exe race-solve <题目ID> --worker <模型名>-race` |
 | 动态靶机管理 | `.\ccb.exe env status` / `.\ccb.exe env extend` / `.\ccb.exe env stop` |
 | 提交 Flag | `.\ccb.exe submit <题目ID> "flag{...}"` |
 | 记录第 5 条推理日志 | `.\ccb.exe log <题目ID> --stage analysis --summary "结论" --content "详细过程"` |
