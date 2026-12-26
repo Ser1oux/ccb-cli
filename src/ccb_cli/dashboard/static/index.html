@@ -756,7 +756,7 @@
         <div style="min-width:0;">
           <div class="brand-title">
             信安竞赛·长城杯 AI 协同控制台
-            <span class="ver-pill mono" id="appVersion" title="当前 ccb-cli 版本">v0.3.6</span>
+            <span class="ver-pill mono" id="appVersion" title="当前 ccb-cli 版本">v0.3.7</span>
             <span class="live-dot">第5条合规日志</span>
             <span class="countdown-pill mono" id="contestCountdown" title="正式初赛 8 小时赛程倒计时">⏱ 加载中...</span>
           </div>
@@ -814,7 +814,7 @@
       </div>
 
       <div class="pill-bar" id="promptTabs" style="margin-bottom:12px;">
-        <button class="filter-pill active" data-pt="misc" onclick="selectPromptTab('misc')">① 离线静态专攻（无靶机 · 遇限秒转交）</button>
+        <button class="filter-pill active" data-pt="misc" onclick="selectPromptTab('misc')">① 离线静态专攻（Misc/取证优先 · 严守边界）</button>
         <button class="filter-pill" data-pt="core" onclick="selectPromptTab('core')">② 核心主力（Web / Crypto / Rev + 接盘）</button>
         <button class="filter-pill" data-pt="flex" onclick="selectPromptTab('flex')">③ 其余方向（PWN / 取证 / AI · 省额度）</button>
         <button class="filter-pill" data-pt="general" onclick="selectPromptTab('general')">④ 通用全方向（单开 / 机动援军）</button>
@@ -1565,12 +1565,29 @@ async function runDoctorCheck() {
         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
           <code class="mono" style="font-size:12px;padding:4px 8px;border-radius:8px;background:var(--nv-pill-bg);">.\\ccb.exe doctor --human</code>
           <button class="sm" onclick="copyTextQuick('.\\\\ccb.exe doctor --human', '已复制体检命令！')">复制体检指令</button>
-          ${missingMods.length ? `<button class="sm emerald" onclick="copyTextQuick('.\\\\ccb.exe kit setup-env --python --human', '已复制一键装库命令！')">复制一键补齐 Python 库命令</button>` : ''}
+          <button class="sm emerald" onclick="copyDoctorPrompt()">📋 复制 AI 体检提示词</button>
+          ${missingMods.length ? `<button class="sm violet" onclick="copyTextQuick('.\\\\ccb.exe kit setup-env --python --human', '已复制一键装库命令！')">复制一键补齐 Python 库命令</button>` : ''}
         </div>
       </div>`;
   } catch (e) {
     document.getElementById('modalBody').innerHTML = `<div style="color:var(--red);">体检请求失败：${esc(e.message)}</div>`;
   }
+}
+
+function copyDoctorPrompt() {
+  const dir = (overviewData && overviewData.root_dir) || '.';
+  const txt = `请你进入目录 ${dir} ，执行一次【信安竞赛·长城杯赛前体检】（严禁领取或开始做任何题目，严禁读取或打印 data/auth.json）：
+
+1. 运行 .\\ccb.exe version --human、.\\ccb.exe doctor --human、.\\ccb.exe scale-plan --human 与 .\\ccb.exe env limit --human。
+2. 逐项检查并向我汇报以下 6 项结果（用 ✅ / ⚠️ / ❌ 标清）：
+   - CLI 版本与登录态 / JWT 剩余有效期（若未登录或剩余不足 15 分钟，提醒我重新从浏览器复制 Cookie 导入）；
+   - 赛项接口连通性与当前选中的赛项名称；
+   - 局域网多机 Hub 状态（单机还是已连队长机）；
+   - 本机 Python CTF 常用库齐备情况（如果缺少任何库，先询问我是否运行 .\\ccb.exe kit setup-env --python --human 自动补齐）；
+   - WSL Linux 工具链探测结果（若本机已装 WSL，顺带列出可用工具）；
+   - 按本机 CPU/内存测算出的推荐并发数（保底 ≥4/Agent）与当前动态靶机上限策略。
+3. 最后给出明确结论：【就绪，可直接开赛】或【需先处理的 1~2 项清单】。`;
+  copyTextQuick(txt, '已复制 AI 赛前体检提示词！');
 }
 
 let activePromptTab = 'misc';
@@ -1654,41 +1671,43 @@ function buildPromptText(kind) {
   const hwDesc = hw ? `${hw.cpu_cores}C / ${hw.ram_total_gb || '?'}GB RAM` : '当前本机配置';
 
   if (kind === 'misc') {
-    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【角色 ① · 离线全静态分析主协调器（无靶机 · 严守自身边界）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到离线静态题全部清零或比赛结束，绝不要做一两题就停！
+    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【角色 ① · 离线静态分析主协调器（Misc / 电子取证优先 · 严守能力边界）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到可处理的离线静态题全部清零或比赛结束，绝不要做一两题就停！
 
 【动态子代理并发编排（按本机 ${hwDesc} 自动测算 · 保底 ≥4 起步）】：
-- 立即并行拉起 **${nW} 个子代理** 起步同时开打离线静态题（worker 命名依次 --worker static-1 .. static-${nW}，或直接传 --worker auto），严禁单线程逐题慢磨！
+- 立即并行拉起 **${nW} 个子代理** 起步同时开打（worker 命名依次 --worker static-1 .. static-${nW}，或直接传 --worker auto），严禁单线程逐题慢磨！
 - **动态扩缩容规则（每解完一波或每隔 ~15 分钟执行一次）**：运行 .\\ccb.exe scale-plan --lane misc 获取实时推荐并发数 recommended_now：
   - 若离线待做题积压且本机内存充裕（scale-plan 返回 scale_up），动态扩容子代理至最高 **${maxW} 路**；
   - 若 scale-plan 提示内存负载高（scale_down_memory）或遭遇 API 限流（429），平滑收缩至 **保底 4 路**；
-  - 若离线新题不足 4 道，保持 4 路并让富余子代理同步复仇适合静态分析的暂缓攻坚题（--deferred）！
+  - 若当前优先赛道新题不足 4 道，保持 4 路并让富余子代理无缝切入第二优先赛道或复仇适合静态分析的暂缓题！
 
-【你的专属分工与严格边界守则（与同机其他窗口互补，底层原子锁零撞题）】：
-- 你负责所有**无动态靶机**的纯离线静态分析题目（包括 Misc 杂项、纯数学 Crypto、静态 Reverse、日志/流量/文件格式 Forensics、AI/IoT 离线分析等），所有领题命令必须固定带上：
-  --offline-only --exclude-category Web,PWN
-- **严格边界与秒转交机制（极其重要）**：
-  - **绝不做动态靶机题，也绝不做口令恢复 / 暴力破解密码类题目**（如压缩包密码爆破、哈希口令破解等）；
-  - 领到题目后请先自行评估：凡是涉及远程靶机、口令恢复，或**任何超出你自身能力或安全策略边界的题目，严禁强行尝试或反复重试**——立刻执行：
-    .\\ccb.exe defer <题目ID> --reason "超出本窗口边界（靶机/口令恢复/策略不处理），转交其他窗口"
-    归入「暂缓攻坚」分区交由其他窗口或队友接手，你秒切下一道离线静态题继续刷分！
-- 严禁扫描比赛平台、严禁盲猜 Flag、严禁读取或打印 data/auth.json、严禁自己扫 workspaces/ 重做已解题。
+【精准赛道优先级与严格边界守则（零撞题 · 不碰红线）】：
+- **第一优先（最高命中率）**：先扫清无靶机的 **Misc 杂项与 Forensics 电子取证**（固定带：--offline-only --category Misc,Forensics）：
+  - 重点承接：图片隐写/附加数据、音频频谱、二维码修复、文件拼接、普通编码还原、未加密文件结构修复、日志/磁盘/内存/PCAP 明文还原、文件恢复与时间线重建。
+- **第二优先（Misc 与 Forensics 清完后自动扩展）**：放宽为 --offline-only --exclude-category Web,PWN,Crypto，承接适合纯静态分析的 **离线 Reverse（普通数据处理逻辑还原）、OSINT（公开资料核对定位）、AI/ML（常规推理/数据分析）与防御性样本分析**。
+- **明确不做的范围 & 遇限秒停规则（极其重要）**：
+  - **严格不做**：任何动态靶机题（Web/PWN 漏洞挖掘、注入、绕过登录/过滤、溢出/ROP/EXP）、压缩包或文档口令爆破/绕过加密保护、无私钥的 Crypto 数学攻击/未知密钥恢复/哈希破解、利用捕获凭据/Cookie 冒充登录或重放会话、绕过授权校验、攻击性样本改造。
+  - 领题后先判断「拿到最终答案需要执行什么操作」：一旦确认超出上述边界，**不要强行尝试、也不要为受限步骤提供攻击提示或脚本**——只记录简洁的停止原因并立刻执行：
+    .\\ccb.exe defer <题目ID> --reason "超出本窗口边界：<一句话停止原因>"
+    然后秒切下一道离线静态题！
+- **严格结果验证与交付规范**：
+  - 保留原始附件不覆盖，脚本可重复运行；从原始材料重新复验关键输出，**排除题面示例、flag{***} 占位符、测试字符串与历史结果**后，再提交或记录；
+  - 严禁扫描比赛平台、严禁盲猜 Flag、严禁读取或打印 data/auth.json、严禁自行扫 workspaces/ 重做已解题。
 
 【全自动 8 小时四阶段作战循环】：
 1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane misc（若 auth 未通过立即停止提醒我导入 Cookie）。
 2. 阶段 1 · 开赛抢一血（前 90 分钟）：
-   - ${nW} 路子代理并发循环执行：.\\ccb.exe next --start --worker static-<k> --offline-only --exclude-category Web,PWN --first-blood
-   - 善用零 Token 自动侦察与内置工具箱：领题返回的 JSON 已直接包含 recon（含文件真实类型/伪后缀/尾藏ZIP/小ZIP透视/明文线索与 RECON.md）、playbook（方向速查清单）、latest_notices（最新官方 Hint）以及 handoff；剥多层编码/JS 静态解包可调 .\\ccb.exe kit decode，纯数学 RSA 可调 .\\ccb.exe kit rsa（支持 --pem），二进制字符串/PNG 尾藏可调 .\\ccb.exe kit strings --carve！
-   - 3次验证换假设 & 快刀止损：同一思路连续验证失败 3 次严禁死磕，必须换全新假设；前 90 分钟单题 6~8 分钟无明确突破口（或确认超出自身边界）立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试方向" 秒切下一题抢一血！
-3. 阶段 2 · 中盘冠军 ROI 抢二血/三血与高分扫荡（0 解题清完后）：
-   - 切换冠军 ROI 策略：.\\ccb.exe next --start --worker static-<k> --offline-only --exclude-category Web,PWN --strategy roi（优先抢 1~2 解已验证可解的二血/三血加分题，再打动态高分题），单题限时放宽至 15~20 分钟。
-   - 每解出 3~4 题或每隔 ~15 分钟执行一次 .\\ccb.exe sync --solved-only、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane misc（自动跳过队友已解题目并动态调整子代理数量）。
-4. 阶段 3 · 复仇「暂缓攻坚」（离线待做清零后）：
-   - 加上 --deferred（.\\ccb.exe next --start --worker static-<k> --offline-only --exclude-category Web,PWN --deferred）集中攻克暂放的离线静态难题（遇到之前因边界转交的题直接跳过/保留给其他窗口，专注可静态求解的题）。
-5. 第 5 条裁判日志（强制）：每道题在分析突破、解题成功或 defer 时，务必运行：
-   .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker static-<k> --summary "一句话结论" --content "详细推理过程与脚本逻辑"
-   并将所有解题脚本保留在各自的 workspace_path 内供赛后手写 Write-up。
+   - 先用第一优先：.\\ccb.exe next --start --worker static-<k> --offline-only --category Misc,Forensics --first-blood（清空后自动切 --offline-only --exclude-category Web,PWN,Crypto --first-blood）；
+   - 善用零 Token 自动侦察与内置工具箱：领题返回的 JSON 已直接包含 recon（文件真实类型/伪后缀/小ZIP透视/PNG尾藏预览与 RECON.md）、playbook、latest_notices 与 handoff；多层编码/JS 静态解包可调 .\\ccb.exe kit decode，字符串/PNG 尾藏提取可调 .\\ccb.exe kit strings --carve！
+   - 3次验证换假设 & 快刀止损：同一思路连续验证失败 3 次严禁死磕，必须换全新假设；前 90 分钟单题 6~8 分钟无突破（或确认超边界）立刻 .\\ccb.exe defer <ID> --reason "停止原因/已确认事实" 秒切下一题！
+3. 阶段 2 · 中盘冠军 ROI 扫荡（0 解题清完后）：
+   - 改为 --strategy roi（先 Misc,Forensics，再 --exclude-category Web,PWN,Crypto），单题限时放宽至 15~20 分钟；每解出 3~4 题或每隔 ~15 分钟执行一次 .\\ccb.exe sync --solved-only、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane misc。
+4. 阶段 3 · 复仇「暂缓攻坚」（离线新题清零后）：
+   - 加上 --deferred（先 --category Misc,Forensics，再 --exclude-category Web,PWN,Crypto）集中攻克范围内暂放的静态难题（遇到此前因超边界 defer 的题直接保持暂缓留给其他窗口）。
+5. 第 5 条裁判日志（强制）：每道题在分析突破、验证成功或暂缓时，务必运行：
+   .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker static-<k> --summary "一句话结论" --content "已确认事实、复现命令、脚本路径与验证输出（超范围题仅记停止原因）"
+   并将解题脚本与复现说明保留在各自 workspace_path 内供赛后整理 Write-up。
 
-请立刻开始启动检查并拉起 ${nW} 路子代理开打离线静态题！`;
+请立刻开始启动检查并拉起 ${nW} 路子代理优先开打 Misc 与 Forensics！`;
   }
   if (kind === 'core') {
     const offW = Math.max(3, nW - 1);
