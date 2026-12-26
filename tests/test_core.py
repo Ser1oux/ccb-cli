@@ -319,7 +319,7 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     assert "writeup_path" in r_wu.json()
     ov = tc.get("/api/overview").json()
     assert "contest_window" in ov and "token_expiring_soon" in ov
-    assert ov.get("version") == "0.3.4"
+    assert ov.get("version") == "0.3.5"
     assert ov.get("scene_limit", {}).get("mode") == "auto"
     r_lim = tc.post("/api/actions/env/limit", json={"mode": "manual", "max_scenes": 2})
     assert r_lim.status_code == 200 and r_lim.json()["effective_limit"] == 2

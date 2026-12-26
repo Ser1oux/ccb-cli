@@ -2348,10 +2348,11 @@ class CcbService:
             return any(k in c for k in keys)
 
         misc_keys = ("misc", "杂项")
+        web_pwn_keys = ("web", "pwn", "二进制")
         core_keys = ("web", "crypto", "密码", "rev", "逆向")
 
         lane_rows: dict[str, list[dict[str, Any]]] = {
-            "misc": [r for r in rows if _cat_is(r, misc_keys) and not r.get("with_scene")],
+            "misc": [r for r in rows if not r.get("with_scene") and not _cat_is(r, web_pwn_keys)],
             "core": [r for r in rows if _cat_is(r, core_keys)],
             "flex": [r for r in rows if not _cat_is(r, misc_keys) and not _cat_is(r, core_keys)],
             "general": rows,
