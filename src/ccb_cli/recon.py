@@ -8,6 +8,7 @@ of boilerplate reconnaissance.
 
 from __future__ import annotations
 
+import ctypes
 import io
 import os
 import re
@@ -65,6 +66,78 @@ def win_to_wsl_path(path: Path | str) -> str | None:
     if not m:
         return None
     return f"/mnt/{m.group(1).lower()}/{m.group(2)}"
+
+
+def detect_hardware_specs() -> dict[str, Any]:
+    """Zero-dependency cross-platform CPU & RAM probe for dynamic subagent concurrency scaling."""
+    cpu_cores = int(os.cpu_count() or 4)
+    ram_total_gb: float | None = None
+    ram_avail_gb: float | None = None
+    mem_load_pct: int | None = None
+
+    if os.name == "nt":
+        try:
+            class _MEMORYSTATUSEX(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            stat = _MEMORYSTATUSEX()
+            stat.dwLength = ctypes.sizeof(_MEMORYSTATUSEX)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):  # type: ignore[attr-defined]
+                ram_total_gb = round(stat.ullTotalPhys / (1024**3), 1)
+                ram_avail_gb = round(stat.ullAvailPhys / (1024**3), 1)
+                mem_load_pct = int(stat.dwMemoryLoad)
+        except Exception:
+            pass
+    else:
+        try:
+            meminfo = Path("/proc/meminfo")
+            if meminfo.is_file():
+                kv: dict[str, int] = {}
+                for ln in meminfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    parts = ln.split()
+                    if len(parts) >= 2 and parts[0].endswith(":") and parts[1].isdigit():
+                        kv[parts[0][:-1]] = int(parts[1])
+                if "MemTotal" in kv:
+                    ram_total_gb = round(kv["MemTotal"] / (1024**2), 1)
+                    avail_kb = kv.get("MemAvailable", kv.get("MemFree", 0))
+                    ram_avail_gb = round(avail_kb / (1024**2), 1)
+                    if kv["MemTotal"] > 0:
+                        mem_load_pct = int(round((1.0 - avail_kb / kv["MemTotal"]) * 100))
+        except Exception:
+            pass
+
+    eff_ram = ram_total_gb if ram_total_gb is not None else 16.0
+    if eff_ram >= 48.0 and cpu_cores >= 16:
+        tier = "workstation"
+        total_cap = min(32, max(24, int(cpu_cores * 1.25)))
+    elif eff_ram >= 24.0 and cpu_cores >= 12:
+        tier = "high"
+        total_cap = min(24, max(18, int(min(cpu_cores * 1.2, eff_ram * 0.75))))
+    elif eff_ram >= 12.0 and cpu_cores >= 8:
+        tier = "balanced"
+        total_cap = min(18, max(14, int(min(cpu_cores * 1.0, eff_ram * 1.0))))
+    else:
+        tier = "entry"
+        total_cap = max(12, min(14, cpu_cores))
+
+    return {
+        "cpu_cores": cpu_cores,
+        "ram_total_gb": ram_total_gb,
+        "ram_avail_gb": ram_avail_gb,
+        "mem_load_pct": mem_load_pct,
+        "tier": tier,
+        "recommended_total_workers": total_cap,
+    }
 
 
 def detect_wsl_tools(*, force_refresh: bool = False) -> dict[str, Any]:

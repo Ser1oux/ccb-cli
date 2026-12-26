@@ -784,20 +784,41 @@
   <div class="wrap">
     <!-- Agent Prompts Card (3 Specialized + 1 General) -->
     <div class="card" id="promptCard" style="display:none;border-color:var(--nv-acid-border);">
-      <div class="card-head" style="margin-bottom:12px;">
-        <h2>✨ 一镜到底 8 小时作战提示词（三路专攻 · 零撞题）</h2>
+      <div class="card-head" style="margin-bottom:10px;">
+        <h2>✨ 一镜到底 8 小时作战提示词（动态并发调控 · ≥4 路起步 · 零撞题）</h2>
         <div style="display:flex;gap:8px;">
           <button class="primary sm" onclick="copyActivePrompt()">📋 一键复制当前提示词</button>
           <button class="sm ghost" onclick="document.getElementById('promptCard').style.display='none'">收起</button>
         </div>
       </div>
+
+      <!-- Dynamic Hardware & Queue Concurrency Control Bar -->
+      <div id="scaleBar" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:14px;background:var(--nv-pill-bg);border:1px solid var(--border);margin-bottom:12px;font-size:12.5px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0;">
+          <span class="mono" id="scaleHwBadge" style="color:var(--nv-acid);font-weight:700;">💻 正在探测本机硬件...</span>
+          <span id="scaleSummaryText" style="color:var(--text-2);"></span>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-shrink:0;">
+          <label style="display:flex;align-items:center;gap:5px;cursor:pointer;color:var(--text-2);font-weight:600;">
+            <input type="checkbox" id="scaleAutoMode" checked onchange="toggleScaleAutoMode()" style="padding:0;accent-color:var(--nv-acid);" />
+            🤖 自动按配置调控
+          </label>
+          <div style="display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:999px;background:var(--nv-input-bg);border:1px solid var(--border);">
+            <span style="color:var(--muted);font-size:11.5px;">当前 Agent 子代理:</span>
+            <button class="sm ghost" style="padding:2px 8px;min-width:24px;" onclick="adjustLaneWorkers(-1)" title="减少子代理（保底 4 个）">-</button>
+            <strong class="mono" id="scaleCountVal" style="color:var(--nv-acid);min-width:22px;text-align:center;">5</strong>
+            <button class="sm ghost" style="padding:2px 8px;min-width:24px;" onclick="adjustLaneWorkers(1)" title="增加子代理（最高 12 个）">+</button>
+          </div>
+        </div>
+      </div>
+
       <div class="pill-bar" id="promptTabs" style="margin-bottom:12px;">
         <button class="filter-pill active" data-pt="codex" onclick="selectPromptTab('codex')">① Codex (Astra 6.3 · Misc)</button>
         <button class="filter-pill" data-pt="zcode" onclick="selectPromptTab('zcode')">② ZCode (GLM 5.4 · Web/Crypto/Rev + 接盘)</button>
         <button class="filter-pill" data-pt="kimi" onclick="selectPromptTab('kimi')">③ WorkBuddy (Kimi · 其余方向/省额度)</button>
         <button class="filter-pill" data-pt="general" onclick="selectPromptTab('general')">④ 通用全方向</button>
       </div>
-      <textarea id="promptPreview" rows="13" readonly style="width:100%;font-family:var(--font-mono);font-size:12.5px;line-height:1.6;resize:vertical;"></textarea>
+      <textarea id="promptPreview" rows="15" readonly style="width:100%;font-family:var(--font-mono);font-size:12.5px;line-height:1.6;resize:vertical;"></textarea>
     </div>
 
     <!-- LAN Multi-PC Team Hub Card -->
@@ -1132,6 +1153,9 @@ async function fetchOverview() {
   const tokPart = hs.token_required ? ' --token <队内口令>' : '';
   document.getElementById('hubJoinCmd').value = `.\\ccb.exe hub join http://${primaryIp}:${port} --machine PC-2${tokPart}`;
 
+  // Update dynamic scaling bar & prompt preview if open
+  renderScalingBar();
+
   // Notices & Change Alerts
   const notices = overviewData.notices || [];
   const nb = document.getElementById('noticeBar');
@@ -1427,82 +1451,174 @@ async function openDetail(id) {
 function closeModal() { document.getElementById('detailModal').classList.remove('open'); }
 
 let activePromptTab = 'codex';
+let scaleAutoMode = true;
+let manualLaneWorkers = { codex: null, zcode: null, kimi: null, general: null };
+
+function getLanePlan(kind) {
+  const sc = overviewData && overviewData.scaling;
+  const lane = sc && sc.lanes && sc.lanes[kind];
+  if (lane) return lane;
+  const defaults = {
+    codex: { min_workers: 4, start_workers: 5, max_workers: 7, recommended_now: 5, reason: '保底 4 路起步，按配置动态扩缩容' },
+    zcode: { min_workers: 4, start_workers: 6, max_workers: 8, recommended_now: 6, reason: '保底 4 路起步（1 靶机 + 离线并发），按配置动态扩缩容' },
+    kimi: { min_workers: 4, start_workers: 4, max_workers: 6, recommended_now: 4, reason: '保底 4 路起步，省额度动态扩缩容' },
+    general: { min_workers: 4, start_workers: 8, max_workers: 10, recommended_now: 8, reason: '保底 4 路起步，单 Agent 吃满本机并发' },
+  };
+  return defaults[kind] || defaults.general;
+}
+
+function getEffectiveWorkers(kind) {
+  const plan = getLanePlan(kind);
+  const floor = Math.max(4, plan.min_workers || 4);
+  if (!scaleAutoMode && manualLaneWorkers[kind] != null) {
+    return Math.max(floor, Math.min(12, manualLaneWorkers[kind]));
+  }
+  return Math.max(floor, plan.recommended_now || plan.start_workers || 4);
+}
+
+function renderScalingBar() {
+  const sc = overviewData && overviewData.scaling;
+  const hwEl = document.getElementById('scaleHwBadge');
+  const sumEl = document.getElementById('scaleSummaryText');
+  const cntEl = document.getElementById('scaleCountVal');
+  if (!hwEl || !sumEl || !cntEl) return;
+  if (sc && sc.hardware) {
+    const hw = sc.hardware;
+    const ramStr = hw.ram_total_gb ? `${hw.ram_total_gb}GB RAM` : 'RAM未知';
+    const availStr = hw.ram_avail_gb != null ? `可用 ${hw.ram_avail_gb}GB` : '';
+    const loadStr = hw.mem_load_pct != null ? `负载 ${hw.mem_load_pct}%` : '';
+    hwEl.textContent = `💻 ${hw.cpu_cores}C · ${ramStr}${availStr ? ' (' + availStr + (loadStr ? ' · ' + loadStr : '') + ')' : ''}`;
+    const lc = sc.lanes.codex.recommended_now, lz = sc.lanes.zcode.recommended_now, lk = sc.lanes.kimi.recommended_now;
+    const curPlan = getLanePlan(activePromptTab);
+    sumEl.textContent = `推荐三路并发：Codex ${lc} / ZCode ${lz} / Kimi ${lk}（总上限 ${sc.recommended_total_workers} · ${curPlan.reason}）`;
+  } else {
+    hwEl.textContent = '💻 硬件自动探测中';
+    sumEl.textContent = '保底 ≥4 路/Agent，开赛后随题量与内存实时调控';
+  }
+  cntEl.textContent = String(getEffectiveWorkers(activePromptTab));
+  const card = document.getElementById('promptCard');
+  if (card && card.style.display === 'block') {
+    document.getElementById('promptPreview').value = buildPromptText(activePromptTab);
+  }
+}
+
+function toggleScaleAutoMode() {
+  scaleAutoMode = !!document.getElementById('scaleAutoMode').checked;
+  if (scaleAutoMode) {
+    manualLaneWorkers = { codex: null, zcode: null, kimi: null, general: null };
+  } else if (manualLaneWorkers[activePromptTab] == null) {
+    manualLaneWorkers[activePromptTab] = getEffectiveWorkers(activePromptTab);
+  }
+  renderScalingBar();
+}
+
+function adjustLaneWorkers(delta) {
+  const cur = getEffectiveWorkers(activePromptTab);
+  const next = Math.max(4, Math.min(12, cur + delta));
+  scaleAutoMode = false;
+  const cb = document.getElementById('scaleAutoMode');
+  if (cb) cb.checked = false;
+  manualLaneWorkers[activePromptTab] = next;
+  renderScalingBar();
+}
 
 function buildPromptText(kind) {
   const dir = (overviewData && overviewData.root_dir) || '.';
+  const plan = getLanePlan(kind);
+  const nW = getEffectiveWorkers(kind);
+  const maxW = Math.max(nW, plan.max_workers || 8);
+  const hw = overviewData && overviewData.scaling && overviewData.scaling.hardware;
+  const hwDesc = hw ? `${hw.cpu_cores}C / ${hw.ram_total_gb || '?'}GB RAM` : '当前本机配置';
+
   if (kind === 'codex') {
-    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【Misc 杂项专项代理（Codex / Astra 6.3）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到 Misc 全部清零或比赛结束，绝不要做一两题就停！
+    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【Misc 杂项专项主协调器（Codex / Astra 6.3）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到 Misc 全部清零或比赛结束，绝不要做一两题就停！
+
+【动态子代理并发编排（按本机 ${hwDesc} 自动测算 · 保底 ≥4 起步）】：
+- 你必须并行拉起 **${nW} 个子代理** 起步同时开打 Misc（worker 命名依次 --worker codex-1 .. codex-${nW}，或直接传 --worker auto），严禁单线程逐题慢磨！
+- **动态扩缩容规则（每解完一波或每隔 ~15 分钟执行一次）**：运行 .\\ccb.exe scale-plan --lane codex 获取实时推荐并发数 recommended_now：
+  - 若 Misc 待做题积压且本机内存充裕（scale-plan 返回 scale_up），动态扩容子代理至最高 **${maxW} 路**；
+  - 若 scale-plan 提示内存负载高（scale_down_memory）或遭遇模型 API 限流（429），平滑收缩至 **保底 4 路**；
+  - 若 Misc 新题不足 4 道，保持 4 路并让富余子代理同步复仇暂缓攻坚（--deferred）或跨赛道补位！
 
 【你的专属分工范围（与 ZCode / WorkBuddy 三路互补，零撞题）】：
 - 你只负责无动态靶机的 Misc（杂项）方向！
 - 所有领题命令必须固定带上：--offline-only --category Misc（严禁碰 Crypto / Web / PWN / Reverse 或任何动态靶机题）。
-- 为你自己（以及若开子代理，为每个子代理）起唯一前缀：--worker codex-1（多子代理依次 codex-1、codex-2、codex-3，或传 --worker auto），绝不与其他窗口共用 worker 名。
 - 严禁扫描比赛平台、严禁盲猜 Flag、严禁读取或打印 data/auth.json、严禁自己扫 workspaces/ 重做已解题。
 
 【全自动 8 小时四阶段作战循环】：
-1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync 与 .\\ccb.exe race notices（若 auth 未通过立即停止提醒我导入 Cookie）。
+1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane codex（若 auth 未通过立即停止提醒我导入 Cookie）。
 2. 阶段 1 · 开赛抢一血（前 90 分钟）：
-   - 循环执行：.\\ccb.exe next --start --worker codex-1 --offline-only --category Misc --first-blood
-   - 善用零 Token 自动侦察：领题返回的 JSON 已直接包含 recon（含文件真实类型/伪后缀/尾藏ZIP/明文线索/小源码预览与 RECON.md）、playbook（方向速查清单）、latest_notices（最新官方 Hint）以及 handoff（前任日志与半成品脚本），第一轮直接切入核心分析！
+   - ${nW} 路子代理并发循环执行：.\\ccb.exe next --start --worker codex-<k> --offline-only --category Misc --first-blood
+   - 善用零 Token 自动侦察与内置工具箱：领题返回的 JSON 已直接包含 recon（含文件真实类型/伪后缀/尾藏ZIP/小ZIP透视/明文线索与 RECON.md）、playbook（方向速查清单）、latest_notices（最新官方 Hint）以及 handoff；剥多层编码/JS 解包可直接调 .\\ccb.exe kit decode，二进制/PNG 尾藏调 .\\ccb.exe kit strings --carve！
    - 3次验证换假设 & 快刀止损：同一思路连续验证失败 3 次严禁死磕，必须换全新假设；前 90 分钟单题 6~8 分钟无明确突破口立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试方向" 归入「暂缓攻坚」分区，秒切下一题抢一血！
 3. 阶段 2 · 中盘冠军 ROI 抢二血/三血与高分扫荡（0 解题清完后）：
-   - 切换冠军 ROI 策略：.\\ccb.exe next --start --worker codex-1 --offline-only --category Misc --strategy roi（优先抢 1~2 解已验证可解的二血/三血加分题，再打动态高分题），单题限时放宽至 15~20 分钟。
-   - 每解出 3 题或每隔 ~20 分钟执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices（自动跳过队友已解题目，第一时间吃掉新放出的题与官方 Hint）。
-4. 阶段 3 · 复仇「暂缓攻坚」（Misc 待做清零后）：
-   - 加上 --deferred（.\\ccb.exe next --start --worker codex-1 --offline-only --category Misc --deferred）集中攻克暂放的 Misc 难题（直接继承返回的 handoff 历史线索接着打！）。
-   - 若 Misc 全部（含暂缓攻坚）彻底打穿，再自动去掉 --category Misc 改为 --offline-only --exclude-category Crypto,Web,PWN --strategy roi 帮忙补位其他非密码离线题！
+   - 切换冠军 ROI 策略：.\\ccb.exe next --start --worker codex-<k> --offline-only --category Misc --strategy roi（优先抢 1~2 解已验证可解的二血/三血加分题，再打动态高分题），单题限时放宽至 15~20 分钟。
+   - 每解出 3~4 题或每隔 ~15 分钟执行一次 .\\ccb.exe sync --solved-only、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane codex（自动跳过队友已解题目并动态调整子代理数量）。
+4. 阶段 3 · 复仇「暂缓攻坚」与跨赛道支援（Misc 待做清零后）：
+   - 加上 --deferred（.\\ccb.exe next --start --worker codex-<k> --offline-only --category Misc --deferred）集中攻克暂放的 Misc 难题（直接继承返回的 handoff 历史线索接着打！）。
+   - 若 Misc 全部（含暂缓攻坚）彻底打穿，自动改为 --offline-only --exclude-category Crypto,Web,PWN --strategy roi 帮忙补位其他非密码离线题！
 5. 第 5 条裁判日志（强制）：每道题在分析突破、解题成功或 defer 时，务必运行：
-   .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker codex-1 --summary "一句话结论" --content "详细推理过程与脚本逻辑"
+   .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker codex-<k> --summary "一句话结论" --content "详细推理过程与脚本逻辑"
    并将所有解题脚本保留在各自的 workspace_path 内供赛后手写 Write-up。
 
-请立刻开始启动检查并开打 Misc！`;
+请立刻开始启动检查并拉起 ${nW} 路子代理开打 Misc！`;
   }
   if (kind === 'zcode') {
-    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【Web / Crypto / Reverse 专项代理（ZCode / GLM 5.4）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到这三个方向全部清零或比赛结束，绝不要做一两题就停！
+    const offW = Math.max(3, nW - 1);
+    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【Web / Crypto / Reverse 专项主协调器（ZCode / GLM 5.4）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到这三个方向全部清零或比赛结束，绝不要做一两题就停！
+
+【动态子代理并发编排（按本机 ${hwDesc} 自动测算 · 保底 ≥4 起步）】：
+- 你必须并行拉起 **${nW} 个子代理** 起步同时开打（1 路动态靶机 + ${offW} 路离线并发），严禁单线程慢磨：
+  - **1 路靶机子代理（--worker zcode-scene）**：专打 Web 动态靶机题：.\\ccb.exe next --start --worker zcode-scene --category Web --first-blood（若返回 scene_busy: true 或 Web 靶机清空，立即切去打 --category Crypto,Reverse --offline-only，绝不干等！）
+  - **${offW} 路离线子代理（--worker zcode-1 .. zcode-${offW}，或 --worker auto）**：专打 Crypto & Reverse：.\\ccb.exe next --start --worker zcode-<k> --offline-only --category Crypto,Reverse --first-blood
+- **动态扩缩容规则（每解完一波或每隔 ~15 分钟执行一次）**：运行 .\\ccb.exe scale-plan --lane zcode 获取实时推荐并发数 recommended_now：
+  - 若 Web/Crypto/Rev 积压且本机内存充裕（scale_up），扩容离线子代理使总并发升至最高 **${maxW} 路**（始终只保持 1 路靶机通道避免冲突）；
+  - 若 scale-plan 提示内存紧张（scale_down_memory）或 API 限流（429），平滑收缩至 **保底 4 路**（1 靶机 + 3 离线）。
 
 【你的专属分工范围（与 Codex / WorkBuddy 三路互补，零撞题）】：
 - 你专门负责 Web、Crypto（密码学）、Reverse（逆向）三个方向！
-- 为自己和每个子代理起唯一前缀：--worker zcode-scene（靶机通道）与 --worker zcode-1 / zcode-2 / zcode-3（离线通道，也可 --worker auto）。
-- 并行分工建议（若支持子代理，开 3~4 路并发）：
-  - 1 路靶机子代理（--worker zcode-scene）：专打 Web 动态靶机题：.\\ccb.exe next --start --worker zcode-scene --category Web --first-blood（若返回 scene_busy: true 先切去打 --category Crypto,Reverse --offline-only，绝不干等！）
-  - 2~3 路离线子代理（--worker zcode-1..3）：专打 Crypto & Reverse：.\\ccb.exe next --start --worker zcode-1 --offline-only --category Crypto,Reverse --first-blood
-  - 若为单代理运行，优先按 --category Crypto,Reverse --offline-only 与 --category Web 交替推进。
 - 严禁扫描比赛平台、严禁盲猜 Flag、严禁读取或打印 data/auth.json、严禁自己扫 workspaces/ 重做已解题。
 
 【全自动 8 小时四阶段作战循环】：
-1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync 与 .\\ccb.exe race notices（若 auth 未通过立即停止提醒我导入 Cookie）。
+1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane zcode（若 auth 未通过立即停止提醒我导入 Cookie）。
 2. 阶段 1 · 开赛抢一血（前 90 分钟）：
-   - 全线带 --first-blood 优先抢 0 解题；直接读取返回 JSON 中的 recon（含 Web 首屏指纹/ELF属性/小源码预览与 RECON.md）、playbook（方向检查单）和 latest_notices，跳过机械摸索；遵循「同假设 3 错强制换方向」铁律，前 90 分钟单题限时 6~8 分钟，无清晰突破口立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试思路" 归入「暂缓攻坚」分区，秒切下一题！
+   - 全线带 --first-blood 优先抢 0 解题；直接读取返回 JSON 中的 recon（含 Web 首屏指纹/ELF属性/小源码预览/小ZIP透视与 RECON.md）、playbook 与 latest_notices，遇到 RSA 直接调 .\\ccb.exe kit rsa（支持 --pem 与 --factordb），逆向字符串/算法常量调 .\\ccb.exe kit strings --carve！遵循「同假设 3 错强制换方向」铁律，前 90 分钟单题限时 6~8 分钟，无清晰突破口立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试思路" 归入「暂缓攻坚」分区，秒切下一题！
 3. 阶段 2 · 中盘冠军 ROI 抢二血/三血与高分扫荡（0 解题清完后）：
    - 改为 --strategy roi（优先打 1~2 解已验证可解且带二血/三血加分的题，再打动态高分题），单题限时 15~20 分钟；动态靶机剩余时间不足时可执行 .\\ccb.exe env extend 续期。
-   - 每解出 3 题或每隔 ~20 分钟执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices（自动同步队友解出进度与官方 Hint）。
-4. 阶段 3 · 接管 Kimi 剩余题 & 复仇「暂缓攻坚」（三方向 todo 清零后）：
-   - 先运行 .\\ccb.exe workers 检查是否有其他代理（如 kimi-*）额度耗尽后停滞的题目；
-   - 优先接盘剩余全部非 Misc 待做/挂起题：.\\ccb.exe next --start --worker zcode-1 --include-paused --exclude-category Misc --strategy roi（接管 Kimi 没做完的 PWN / Forensics / AI / IOT 等）；
-   - 再加上 --deferred：返回 JSON 会自动附带 handoff（前任留下的全套推理日志与已有脚本清单），直接站在前任线索上秒杀，避免重复踩坑！
+   - 每解出 3~4 题或每隔 ~15 分钟执行一次 .\\ccb.exe sync --solved-only、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane zcode。
+4. 阶段 3 · 接管 Kimi 剩余题 & 复仇「暂缓攻坚」& 赛马攻坚（三方向 todo 清零后）：
+   - 运行 .\\ccb.exe workers 检查是否有其他代理（如 kimi-*）额度耗尽后停滞的题目；
+   - 优先接盘剩余全部非 Misc 待做/挂起题：.\\ccb.exe next --start --worker zcode-<k> --include-paused --exclude-category Misc --strategy roi（接管 Kimi 没做完的 PWN / Forensics / AI / IOT 等）；
+   - 再加上 --deferred：返回 JSON 会自动附带 handoff（前任留下的全套推理日志与已有脚本清单），直接站在前任线索上秒杀！对极少数高分防 AK 题可用 .\\ccb.exe race-solve <ID> --worker zcode-race 并发赛马。
 5. 第 5 条裁判日志（强制）：每道题在关键分析、验证与解出时，务必运行：
    .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker <你的worker名> --summary "一句话结论" --content "详细推理过程与脚本逻辑"
    临近 16:50 时执行 .\\ccb.exe export-log 与 .\\ccb.exe export-writeup 导出完整裁判审查包与 Write-up 初稿。
 
-请立刻开始启动检查并开打 Web / Crypto / Reverse！`;
+请立刻开始启动检查并拉起 ${nW} 路子代理开打 Web / Crypto / Reverse！`;
   }
   if (kind === 'kimi') {
-    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【其余全方向专项代理（WorkBuddy / Kimi）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到比赛结束或全部剩余题目清零，绝不要做一两题就停！
+    const offW = Math.max(3, nW - 1);
+    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【其余全方向专项主协调器（WorkBuddy / Kimi）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到比赛结束或全部剩余题目清零，绝不要做一两题就停！
+
+【动态子代理并发编排（按本机 ${hwDesc} 自动测算 · 保底 ≥4 起步 · 兼顾省额度）】：
+- 你必须并行拉起 **${nW} 个子代理** 起步同时开打（1 路机动靶机 kimi-scene + ${offW} 路离线并发 kimi-1..kimi-${offW}，或传 --worker auto）！
+- **动态扩缩容规则（每解完一波或每隔 ~15 分钟执行一次）**：运行 .\\ccb.exe scale-plan --lane kimi 获取实时推荐并发数 recommended_now：
+  - 若其余方向待做题多且额度/内存充裕（scale_up），可扩容至最高 **${maxW} 路**；
+  - 若内存负载高、API 限流或 Kimi 额度告警，收敛至 **保底 4 路** 并缩短单题止损时间（5 分钟无突破立刻写 ccb log + defer 留给 ZCode 接盘）！
 
 【你的专属分工范围（与 Codex / ZCode 三路互补，零撞题）】：
 - Codex 专打 Misc，ZCode 专打 Web / Crypto / Reverse；你专门负责除这四个方向之外的所有剩余方向（包括 PWN / 二进制、Forensics / 取证 / 应急响应、AI 安全、IOT、场景实操及其他所有未覆盖分类）！
 - 所有领题命令优先带上：--exclude-category Misc,Web,Crypto,Reverse
-- 为自己和每个子代理起唯一前缀：--worker kimi-1（多子代理依次 kimi-1、kimi-2、kimi-scene，或传 --worker auto），绝不与其他窗口共用 worker 名。
 - 动态靶机防冲突：如果领 PWN 等带靶机题时返回 scene_busy: true（说明 ZCode 正在占用唯一靶机），不要干等，立刻改用 --offline-only --exclude-category Misc,Web,Crypto,Reverse 先做离线题，或等靶机释放后再打！
 - 严禁扫描比赛平台、严禁盲猜 Flag、严禁读取或打印 data/auth.json、严禁自己扫 workspaces/ 重做已解题。
 
 【全自动 8 小时四阶段作战循环】：
-1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync 与 .\\ccb.exe race notices（若 auth 未通过立即停止提醒我导入 Cookie）。
+1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane kimi（若 auth 未通过立即停止提醒我导入 Cookie）。
 2. 阶段 1 · 省额度快刀抢一血（前 90 分钟）：
-   - 循环执行：.\\ccb.exe next --start --worker kimi-1 --exclude-category Misc,Web,Crypto,Reverse --first-blood
-   - 极致省 Token：直接看领题返回的 recon（零 Token 自动侦察报告 + 小源码预览）、playbook 与 latest_notices，不要再跑无意义的 ls/file/cat 大文件！同一假设验证失败 3 次强制换思路，每题限时 5~6 分钟，一卡壳立刻先用 .\\ccb.exe log <ID> --stage note --worker kimi-1 --summary "已定位信息" --content "<把已找到的线索写清楚>"，再执行 .\\ccb.exe defer <ID> --reason "卡点简述" 切下一题——ZCode 接手时会自动收到你的 handoff 线索包直接秒杀！
+   - ${nW} 路子代理并发循环执行：.\\ccb.exe next --start --worker kimi-<k> --exclude-category Misc,Web,Crypto,Reverse --first-blood（离线子代理加 --offline-only）
+   - 极致省 Token：直接看领题返回的 recon（零 Token 自动侦察报告 + 小源码预览）、playbook 与 latest_notices，不要再跑无意义的 ls/file/cat 大文件！同一假设验证失败 3 次强制换思路，每题限时 5~6 分钟，一卡壳立刻先用 .\\ccb.exe log <ID> --stage note --worker kimi-<k> --summary "已定位信息" --content "<把已找到的线索写清楚>"，再执行 .\\ccb.exe defer <ID> --reason "卡点简述" 切下一题——ZCode 接手时会自动收到你的 handoff 线索包直接秒杀！
 3. 阶段 2 · 中盘冠军 ROI 扫荡（0 解题清完后）：
-   - 改为 --strategy roi 继续循环 --exclude-category Misc,Web,Crypto,Reverse，优先抢 1~2 解二血/三血加分题，单题限时 12~15 分钟；每解出 3 题执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices。
+   - 改为 --strategy roi 继续循环 --exclude-category Misc,Web,Crypto,Reverse，优先抢 1~2 解二血/三血加分题，单题限时 12~15 分钟；每解出 3~4 题执行一次 .\\ccb.exe sync --solved-only、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane kimi。
    - 如果感觉额度快耗尽：立刻把手里未做完的题执行 .\\ccb.exe pause <ID>（并补一条 ccb log 留下已有进展），方便 ZCode 无缝接手！
 4. 阶段 3 · 复仇与全盘补位（剩余方向 todo 清零后）：
    - 先用 --deferred --exclude-category Misc,Web,Crypto,Reverse 复仇自己方向暂放的难题；
@@ -1511,28 +1627,33 @@ function buildPromptText(kind) {
    .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker <你的worker名> --summary "一句话结论" --content "详细推理过程与脚本逻辑"
    临近 16:50 时执行 .\\ccb.exe export-log 导出完整裁判审查包。
 
-请立刻开始启动检查并开打剩余全部方向！`;
+请立刻开始启动检查并拉起 ${nW} 路子代理开打剩余全部方向！`;
   }
-  return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后全程自主参加【信安竞赛·长城杯（8 小时初赛）】，从现在一直持续作战到全部可解题扫清或比赛结束，不要只做一两题就停！
+  const offW = Math.max(3, nW - 1);
+  return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为全方向主协调器自主参加【信安竞赛·长城杯（8 小时初赛）】，从现在一直持续作战到全部可解题扫清或比赛结束，不要只做一两题就停！
+
+【动态子代理并发编排（按本机 ${hwDesc} 自动测算 · 保底 ≥4 起步）】：
+- 并行拉起 **${nW} 个子代理** 起步（1 路动态靶机 agy-scene + ${offW} 路离线并发 agy-1..agy-${offW}，或传 --worker auto），严禁单线程逐题慢磨！
+- 每隔 ~15 分钟或每解完一波执行一次 .\\ccb.exe scale-plan --lane general，按本机实时 CPU/内存负载与剩余题库压力在 **4 ~ ${maxW} 路** 之间动态扩缩容！
 
 【多 Agent 共存防撞铁律】：
-1. 为你自己（及每个子代理）起唯一前缀 --worker（如 agy-1 / cursor-1 或 --worker auto），严禁与其他窗口共用 worker 名！
+1. 每个子代理必须使用唯一 --worker 名称（或 --worker auto），严禁与其他窗口共用 worker 名！
 2. 所有领题只能通过 .\\ccb.exe next --start 原子领取，严禁扫描平台、严禁盲猜 Flag、严禁打印 data/auth.json。
 
 【全自动 8 小时四阶段作战循环】：
-- 启动检查：.\\ccb.exe auth status → .\\ccb.exe sync → .\\ccb.exe race notices。
-- 阶段 1（抢一血）：带 --first-blood（离线加 --offline-only），前 2 小时单题 6~8 分钟无突破立刻 .\\ccb.exe defer <ID> --reason "卡点" 切下一题！
-- 阶段 2（稳分扫荡）：去掉 --first-blood，每题 15~20 分钟，每解 3 题执行 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices。
-- 阶段 3（复仇暂缓攻坚）：todo 清零后加 --deferred 集中复仇。
-- 第 5 条裁判日志：每题分析与解出后务必 .\\ccb.exe log <ID> --stage analysis/solution/verify --content "..."；16:50 执行 .\\ccb.exe export-log。
+- 启动检查：.\\ccb.exe auth status → .\\ccb.exe sync → .\\ccb.exe race notices → .\\ccb.exe scale-plan --lane general。
+- 阶段 1（抢一血）：带 --first-blood（离线加 --offline-only），前 90 分钟单题 6~8 分钟无突破立刻 .\\ccb.exe defer <ID> --reason "卡点" 切下一题！
+- 阶段 2（冠军 ROI 扫荡）：改为 --strategy roi，每题 15~20 分钟，每解 3~4 题执行 .\\ccb.exe sync --solved-only、.\\ccb.exe race notices 与 .\\ccb.exe scale-plan --lane general。
+- 阶段 3（复仇暂缓攻坚 & 赛马）：todo 清零后加 --deferred 集中复仇，残余防 AK 高分题用 .\\ccb.exe race-solve <ID> 并发赛马。
+- 第 5 条裁判日志：每题分析与解出后务必 .\\ccb.exe log <ID> --stage analysis/solution/verify --content "..."；16:50 执行 .\\ccb.exe export-log 与 .\\ccb.exe export-writeup。
 
-请立刻开始执行启动检查并直接开打！`;
+请立刻开始执行启动检查并拉起 ${nW} 路子代理直接开打！`;
 }
 
 function selectPromptTab(kind) {
   activePromptTab = kind;
   document.querySelectorAll('#promptTabs .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.pt === kind));
-  document.getElementById('promptPreview').value = buildPromptText(kind);
+  renderScalingBar();
 }
 
 function togglePromptCard(forceOpen = false) {

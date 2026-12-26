@@ -299,7 +299,12 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     assert "writeup_path" in r_wu.json()
     ov = tc.get("/api/overview").json()
     assert "contest_window" in ov and "token_expiring_soon" in ov
-    assert ov.get("version") == "0.3.1"
+    assert ov.get("version") == "0.3.2"
+    sc = ov.get("scaling")
+    assert sc is not None and sc["min_per_agent"] >= 4
+    assert all(lane["recommended_now"] >= 4 for lane in sc["lanes"].values())
+    r_sc = tc.get("/api/scale-plan?lane=codex")
+    assert r_sc.status_code == 200 and r_sc.json()["selected_lane"]["recommended_now"] >= 4
 
 
 def test_multi_pc_lan_hub_zero_collision_and_log_aggregation(tmp_path: Path) -> None:

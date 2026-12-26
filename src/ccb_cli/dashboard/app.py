@@ -244,7 +244,21 @@ def create_app(config: AppConfig | None = None, *, enable_background_radar: bool
                 "last_run_at": radar_state["last_run_at"],
                 "auto_backup_done": bool(stats.get("active_race_id") in radar_state["auto_backup_done_for"]),
             }
+            stats["scaling"] = svc.get_scaling_plan(race_id=stats.get("active_race_id"))
             return stats
+        finally:
+            svc.close()
+
+    @app.get("/api/scale-plan")
+    def api_scale_plan(
+        race_id: str | None = Query(None),
+        lane: str | None = Query(None),
+        agents: int = Query(3, ge=1, le=8),
+        min_per_agent: int = Query(4, ge=4, le=12),
+    ) -> dict[str, Any]:
+        svc = get_svc()
+        try:
+            return svc.get_scaling_plan(race_id=race_id, lane=lane, agents=agents, min_per_agent=min_per_agent)
         finally:
             svc.close()
 

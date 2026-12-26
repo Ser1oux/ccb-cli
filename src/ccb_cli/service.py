@@ -15,7 +15,7 @@ from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError, 
 from .config import AppConfig, DEFAULT_CONTEST_END, DEFAULT_CONTEST_START, load_auth_data
 from .db import Database
 from .hub_client import HubClient, load_hub_config, save_hub_config
-from .recon import detect_wsl_tools, get_category_playbook, is_junk_path, run_auto_recon, sanitize_text
+from .recon import detect_hardware_specs, detect_wsl_tools, get_category_playbook, is_junk_path, run_auto_recon, sanitize_text
 
 
 CLOUD_DRIVE_HOSTS = (
@@ -2208,3 +2208,129 @@ class CcbService:
             "active_scene": scene_state["scene"] if scene_state["active"] else None,
             "by_category": cat_list,
         }
+
+    def get_scaling_plan(
+        self,
+        *,
+        race_id: str | None = None,
+        lane: str | None = None,
+        agents: int = 3,
+        min_per_agent: int = 4,
+    ) -> dict[str, Any]:
+        """Compute dynamic subagent concurrency per Agent lane from live hardware specs + remaining queue depth.
+
+        Guarantees a minimum floor (`min_per_agent >= 4`) while scaling up when the queue is deep and
+        hardware has headroom, or scaling down to the floor under high RAM pressure.
+        """
+        hw = detect_hardware_specs()
+        floor = max(4, int(min_per_agent))
+        num_agents = max(1, int(agents))
+        cpu = int(hw["cpu_cores"])
+        ram_total = float(hw["ram_total_gb"] or 16.0)
+        ram_avail = hw["ram_avail_gb"]
+        mem_load = hw["mem_load_pct"]
+        tier = str(hw["tier"])
+        total_cap = max(floor * num_agents, int(hw["recommended_total_workers"]))
+
+        rid = race_id or self.get_active_race_id()
+        rows = self.db.list_challenges(race_id=rid, limit=2000)[0] if rid else []
+        total_chals = len(rows)
+
+        def _cat_is(ch: dict[str, Any], keys: tuple[str, ...]) -> bool:
+            c = (ch.get("category") or "").lower()
+            return any(k in c for k in keys)
+
+        misc_keys = ("misc", "杂项")
+        core_keys = ("web", "crypto", "密码", "rev", "逆向")
+
+        lane_rows: dict[str, list[dict[str, Any]]] = {
+            "codex": [r for r in rows if _cat_is(r, misc_keys) and not r.get("with_scene")],
+            "zcode": [r for r in rows if _cat_is(r, core_keys)],
+            "kimi": [r for r in rows if not _cat_is(r, misc_keys) and not _cat_is(r, core_keys)],
+            "general": rows,
+        }
+
+        # Hardware-tuned base & burst ceilings per lane (always >= floor=4)
+        if tier == "workstation":
+            base_map = {"codex": 8, "zcode": 10, "kimi": 6, "general": 12}
+            burst_map = {"codex": 10, "zcode": 12, "kimi": 8, "general": 14}
+        elif tier == "high":
+            base_map = {"codex": 6, "zcode": 8, "kimi": 5, "general": 10}
+            burst_map = {"codex": 8, "zcode": 10, "kimi": 7, "general": 12}
+        elif tier == "balanced":
+            base_map = {"codex": 5, "zcode": 6, "kimi": 4, "general": 8}
+            burst_map = {"codex": 7, "zcode": 8, "kimi": 6, "general": 10}
+        else:
+            base_map = {"codex": 4, "zcode": 4, "kimi": 4, "general": 6}
+            burst_map = {"codex": 5, "zcode": 6, "kimi": 5, "general": 8}
+
+        mem_high = bool((mem_load is not None and mem_load >= 88) or (ram_avail is not None and ram_avail < 1.8))
+        mem_comfortable = bool((mem_load is None or mem_load < 78) and (ram_avail is None or ram_avail >= 3.5))
+
+        lanes_out: dict[str, Any] = {}
+        for lname, lrows in lane_rows.items():
+            todo_cnt = sum(1 for r in lrows if r["status"] == "todo")
+            paused_cnt = sum(1 for r in lrows if r["status"] == "paused")
+            deferred_cnt = sum(1 for r in lrows if r["status"] == "deferred")
+            active_cnt = sum(1 for r in lrows if r["status"] == "in_progress")
+            scene_todo = sum(1 for r in lrows if r["status"] == "todo" and r.get("with_scene"))
+            offline_todo = todo_cnt - scene_todo
+
+            start_n = max(floor, base_map[lname])
+            max_n = max(start_n, burst_map[lname])
+
+            if mem_high:
+                rec = floor
+                action = "scale_down_memory"
+                reason = f"当前内存负载偏高 ({mem_load}% / 可用 {ram_avail}GB)，建议收敛至保底 {floor} 路防止卡顿。"
+            elif total_chals == 0:
+                rec = start_n
+                action = "standby_ready"
+                reason = f"按本机配置 ({cpu}C / {ram_total}GB RAM) 建议 {start_n} 路起步，开赛同步后按剩余题量在 {floor}~{max_n} 路间自动扩缩容。"
+            elif todo_cnt == 0 and paused_cnt == 0 and deferred_cnt == 0:
+                rec = floor
+                action = "overflow_or_race"
+                reason = f"本赛道已清零！建议保持 {floor} 路立刻转入跨赛道补位，或对残余高分防 AK 题启动 `ccb race-solve` 赛马。"
+            elif todo_cnt >= start_n * 3 and mem_comfortable:
+                rec = min(max_n, max(start_n + 1, floor))
+                action = "scale_up"
+                reason = f"本赛道待做积压 {todo_cnt} 题且硬件余量充裕，建议扩容至 {rec} 路全速冲刺！"
+            elif todo_cnt < floor and (paused_cnt + deferred_cnt) > 0:
+                rec = floor
+                action = "hold_and_mix_deferred"
+                reason = f"本赛道新题仅剩 {todo_cnt} 道，保持 {floor} 路并让富余子代理同步接管挂起/暂缓攻坚题。"
+            else:
+                rec = start_n
+                action = "hold"
+                reason = f"按本机配置 ({cpu}C / {ram_total}GB) 与当前待做 {todo_cnt} 题，保持 {rec} 路稳定推进。"
+
+            lanes_out[lname] = {
+                "lane": lname,
+                "min_workers": floor,
+                "start_workers": start_n,
+                "max_workers": max_n,
+                "recommended_now": rec,
+                "action": action,
+                "reason": reason,
+                "queue": {
+                    "todo": todo_cnt,
+                    "offline_todo": offline_todo,
+                    "scene_todo": scene_todo,
+                    "paused": paused_cnt,
+                    "deferred": deferred_cnt,
+                    "in_progress": active_cnt,
+                },
+            }
+
+        selected = lane.lower().strip() if lane else None
+        result: dict[str, Any] = {
+            "race_id": rid,
+            "hardware": hw,
+            "min_per_agent": floor,
+            "agents": num_agents,
+            "recommended_total_workers": total_cap,
+            "lanes": lanes_out,
+        }
+        if selected and selected in lanes_out:
+            result["selected_lane"] = lanes_out[selected]
+        return sanitize_text(result)

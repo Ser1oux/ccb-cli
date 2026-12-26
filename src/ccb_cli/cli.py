@@ -1001,6 +1001,42 @@ def kit_setup_env_cmd(
         _handle_error("kit setup-env", exc, human)
 
 
+@app.command("scale-plan")
+def scale_plan_cmd(
+    lane: Optional[str] = typer.Option(None, "--lane", help="指定赛道: codex / zcode / kimi / general"),
+    agents: int = typer.Option(3, "--agents", min=1, max=8, help="本机同时运行的 Agent 窗口数（默认 3）"),
+    min_per_agent: int = typer.Option(4, "--min-per-agent", min=4, max=12, help="每个 Agent 保底子代理数（默认 4 起步）"),
+    race_id: Optional[str] = typer.Option(None, "--race", help="指定赛项 ID"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """按本机 CPU/内存配置 + 当前剩余题库压力，动态计算每个 Agent 的实时子代理并发数（保底 >=4）。"""
+    svc = _get_service()
+    try:
+        res = svc.get_scaling_plan(race_id=race_id, lane=lane, agents=agents, min_per_agent=min_per_agent)
+
+        def _render(d: dict[str, Any]) -> None:
+            hw = d["hardware"]
+            console.print(
+                f"[bold]本机硬件:[/bold] {hw['cpu_cores']}C · {hw['ram_total_gb'] or '?'}GB RAM "
+                f"(可用 {hw['ram_avail_gb'] or '?'}GB · 负载 {hw['mem_load_pct'] or '?'}% · 档位 {hw['tier']})"
+            )
+            for name, info in d["lanes"].items():
+                if lane and name != lane.lower().strip():
+                    continue
+                q = info["queue"]
+                console.print(
+                    f"  [cyan]{name:7s}[/cyan] -> 建议 [bold green]{info['recommended_now']}[/bold green] 路 "
+                    f"(保底 {info['min_workers']} / 上限 {info['max_workers']} · 动作 {info['action']} · 待做 {q['todo']}/暂缓 {q['deferred']})"
+                )
+                console.print(f"           {info['reason']}")
+
+        _emit("scale-plan", res, human=human, human_render=_render)
+    except Exception as exc:
+        _handle_error("scale-plan", exc, human)
+    finally:
+        svc.close()
+
+
 @app.command("version")
 def version_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类可读输出")) -> None:
     """显示当前 ccb-cli 版本号。"""
