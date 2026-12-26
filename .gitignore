@@ -10,6 +10,7 @@ data/
 workspaces/
 exports/
 logs/
+tools/
 *.spec
 .env
 *.db

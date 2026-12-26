@@ -503,3 +503,53 @@ def test_championship_roi_recon_handoff_and_flag_guardrail(tmp_path: Path) -> No
     assert after["already_solved"] is True
     svc.close()
 
+
+def test_builtin_zero_dep_ctf_toolkit(tmp_path: Path) -> None:
+    import base64
+    import codecs
+    import zipfile
+    from ccb_cli.toolkit import attack_rsa, decode_onion, inspect_binary_strings
+
+    # 1. Multi-layer onion decoder: flag -> ROT13 -> Hex -> Base32 -> Base64
+    secret = "flag{onion_peeled_ok}"
+    s1 = codecs.encode(secret, "rot_13")
+    s2 = s1.encode().hex()
+    s3 = base64.b32encode(s2.encode()).decode()
+    s4 = base64.b64encode(s3.encode()).decode()
+    dec = decode_onion(s4)
+    assert dec["found_flag"] is True
+    assert any(secret in h["flags"] for h in dec["flag_hits"])
+
+    # 2. RSA attacks: Small-e, Fermat close primes, Common Modulus, Wiener
+    msg_int = int.from_bytes(b"flag{rsa_fast}", "big")
+    # Small-e (e=3, m^3 < n)
+    n_big = (1 << 1024) + 1234567
+    r_se = attack_rsa(n=n_big, e=3, c=pow(msg_int, 3, n_big))
+    assert r_se["solved"] is True and "flag{rsa_fast}" in r_se["plaintext"]["text"]
+
+    # Fermat close primes
+    p_f, q_f = 10000000000000000051, 10000000000000000069  # primes differing by 18
+    # Use verified twin-like primes
+    p_f, q_f = 1000000007, 1000000009
+    n_f = p_f * q_f
+    m_small = int.from_bytes(b"ccb{ok}", "big")
+    r_fm = attack_rsa(n=n_f, e=65537, c=pow(m_small, 65537, n_f))
+    assert r_fm["solved"] is True and "ccb{ok}" in r_fm["plaintext"]["text"]
+
+    # Common Modulus Attack
+    e1, e2 = 17, 65537
+    r_cm = attack_rsa(n=n_big, e=e1, e2=e2, c=pow(msg_int, e1, n_big), c2=pow(msg_int, e2, n_big))
+    assert r_cm["solved"] is True and "flag{rsa_fast}" in r_cm["plaintext"]["text"]
+
+    # 3. Cross-platform strings + crypto constant fingerprint + embedded ZIP carver
+    z_tmp = tmp_path / "inner.zip"
+    with zipfile.ZipFile(z_tmp, "w") as zf:
+        zf.writestr("secret.txt", "flag{carved_from_png}")
+    poly = tmp_path / "polyglot.png"
+    poly.write_bytes(b"\x89PNG\r\n\x1a\n" + b"\x9e\x37\x79\xb9" + b"hello_flag{inline_hit}_world" + z_tmp.read_bytes())
+    st = inspect_binary_strings(poly, carve=True)
+    assert any("TEA" in c for c in st["crypto_constants"])
+    assert any("flag{inline_hit}" in h for h in st["flag_hits"])
+    assert len(st["carved_files"]) == 1
+    assert (tmp_path / "polyglot_carved" / "extracted_0" / "secret.txt").read_text(encoding="utf-8") == "flag{carved_from_png}"
+

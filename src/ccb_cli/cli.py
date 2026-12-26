@@ -28,13 +28,15 @@ app = typer.Typer(
 )
 auth_app = typer.Typer(help="管理 ccb.xctf.org.cn 浏览器会话凭据（不绕过验证码，由选手本人登录后导入）")
 race_app = typer.Typer(help="发现、切换赛项并同步官方赛事公告")
-env_app = typer.Typer(help="管理动态靶机（启动 / 状态 / 销毁，支持多子代理保护锁）")
+env_app = typer.Typer(help="管理动态靶机（启动 / 状态 / 延时 / 销毁，支持多子代理保护锁）")
 hub_app = typer.Typer(help="局域网多机多 Agent 协同模式（连接队长主机防撞题、共享靶机锁、汇聚第 5 条推理日志）")
+kit_app = typer.Typer(help="内置零依赖 CTF 秒杀工具箱（多层编码剥洋葱 / 10合1 RSA 攻击 / 跨平台 strings+密码常量识别+尾藏ZIP提取 / 一键配环境）")
 
 app.add_typer(auth_app, name="auth")
 app.add_typer(race_app, name="race")
 app.add_typer(env_app, name="env")
 app.add_typer(hub_app, name="hub")
+app.add_typer(kit_app, name="kit")
 
 console = Console()
 
@@ -874,6 +876,126 @@ def doctor_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类�
         _handle_error("doctor", exc, human)
     finally:
         svc.close()
+
+
+# ---- kit (Built-in Zero-Dependency CTF Solver Toolkit) ----
+
+
+@kit_app.command("decode")
+def kit_decode_cmd(
+    target: str = typer.Argument(..., help="待解码文本或文件路径（自动多层剥洋葱：Base64/32/16/85/58、Hex+zlib、URL、Morse、ROT13/Caesar、倒序等）"),
+    max_depth: int = typer.Option(12, "--max-depth", min=1, max=20, help="最大递归剥层深度"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """内置零依赖多层编码自动剥洋葱（无需安装 Ciphey / Ares）。"""
+    from .toolkit import decode_onion
+
+    try:
+        p = Path(target)
+        raw = p.read_text(encoding="utf-8", errors="ignore") if (len(target) < 260 and p.is_file()) else target
+        res = decode_onion(raw, max_depth=max_depth)
+
+        def _render(d: dict[str, Any]) -> None:
+            if d["found_flag"]:
+                for h in d["flag_hits"]:
+                    console.print(f"[bold green]HIT ({' -> '.join(h['steps']) or 'direct'})[/bold green]: {h['value']}")
+            else:
+                for it in d["deepest_decodings"][:5]:
+                    console.print(f"[cyan]{' -> '.join(it['steps'])}[/cyan]: {it['preview']}")
+
+        _emit("kit decode", res, human=human, human_render=_render)
+    except Exception as exc:
+        _handle_error("kit decode", exc, human)
+
+
+@kit_app.command("rsa")
+def kit_rsa_cmd(
+    n: Optional[str] = typer.Option(None, "-n", help="模数 n（支持十进制或 0x 十六进制）"),
+    e: Optional[str] = typer.Option(None, "-e", help="公钥指数 e"),
+    c: Optional[str] = typer.Option(None, "-c", help="密文 c"),
+    p: Optional[str] = typer.Option(None, "-p", help="已知素因子 p"),
+    q: Optional[str] = typer.Option(None, "-q", help="已知素因子 q"),
+    n2: Optional[str] = typer.Option(None, "--n2", help="共因子 GCD 攻击的第二模数 n2"),
+    e2: Optional[str] = typer.Option(None, "--e2", help="共模攻击的第二公钥指数 e2"),
+    c2: Optional[str] = typer.Option(None, "--c2", help="共模攻击的第二密文 c2"),
+    factordb: bool = typer.Option(False, "--factordb", help="本地未解出时联网查 FactorDB"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """内置零依赖 10 合 1 RSA 自动攻击器（小指数/Wiener/Fermat/Pollard p-1/Rho/共模/共因子/FactorDB）。"""
+    from .toolkit import _parse_int, attack_rsa
+
+    try:
+        res = attack_rsa(
+            n=_parse_int(n),
+            e=_parse_int(e),
+            c=_parse_int(c),
+            p=_parse_int(p),
+            q=_parse_int(q),
+            n2=_parse_int(n2),
+            e2=_parse_int(e2),
+            c2=_parse_int(c2),
+            use_factordb=factordb,
+        )
+
+        def _render(d: dict[str, Any]) -> None:
+            if d.get("solved"):
+                pt = d.get("plaintext") or {}
+                console.print(f"[bold green]SOLVED via {d.get('attack')}[/bold green] ({d.get('elapsed_sec')}s)")
+                console.print(f"Plaintext: {pt.get('text')}")
+            else:
+                console.print(f"[yellow]未直接解出[/yellow]: {d.get('message')} (已尝试: {', '.join(d.get('tried') or [])})")
+
+        _emit("kit rsa", res, human=human, human_render=_render)
+    except Exception as exc:
+        _handle_error("kit rsa", exc, human)
+
+
+@kit_app.command("strings")
+def kit_strings_cmd(
+    file_path: str = typer.Argument(..., help="目标二进制/图片/附件文件路径"),
+    min_len: int = typer.Option(5, "--min-len", min=4, max=64, help="最小字符串长度"),
+    carve: bool = typer.Option(False, "--carve", help="自动提取并解压文件内隐藏的嵌入式 ZIP (PK\\x03\\x04)"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """跨平台零依赖 strings + 常见密码学常量(AES/SM4/TEA/MD5)识别 + 尾藏 ZIP 自动提取。"""
+    from .toolkit import inspect_binary_strings
+
+    try:
+        res = inspect_binary_strings(Path(file_path), min_len=min_len, carve=carve)
+        _emit("kit strings", res, human=human)
+    except Exception as exc:
+        _handle_error("kit strings", exc, human)
+
+
+@kit_app.command("setup-env")
+def kit_setup_env_cmd(
+    python_libs: bool = typer.Option(False, "--python", help="一键用系统 python pip 安装 20 个常用 CTF Python 库"),
+    crypto_attacks: bool = typer.Option(False, "--crypto-attacks", help="一键克隆 jvdsn/crypto-attacks 到 tools/crypto-attacks/"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """面向开源用户的零门槛环境引导：一键安装常用 CTF Python 库、克隆 crypto-attacks、输出 WSL/逆向 MCP 接入指引。"""
+    from .toolkit import bootstrap_environment
+
+    try:
+        cfg = AppConfig.load()
+        res = bootstrap_environment(
+            cfg.root_dir,
+            install_python=python_libs,
+            clone_crypto_attacks=crypto_attacks,
+        )
+
+        def _render(d: dict[str, Any]) -> None:
+            for a in d.get("actions") or []:
+                console.print(f"[{'green' if a.get('ok') else 'red'}]{a['step']}[/]: {a.get('message') or a.get('path') or a.get('error') or 'done'}")
+            console.print(f"\n[bold]Python CTF 推荐一键安装:[/bold]\n  {d['recommended_pip_command']}")
+            console.print(f"\n[bold]WSL (Ubuntu/Kali) 推荐一键安装:[/bold]\n  {d['wsl_apt_command']}")
+            console.print("\n[bold]推荐逆向反编译 MCP 扩展:[/bold]")
+            for k, v in (d.get("recommended_reverse_mcp") or {}).items():
+                console.print(f"  - {k}: {v}")
+
+        _emit("kit setup-env", res, human=human, human_render=_render)
+    except Exception as exc:
+        _handle_error("kit setup-env", exc, human)
 
 
 # ---- stats & dashboard ----

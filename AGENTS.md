@@ -59,6 +59,11 @@
    - **充分利用零 Token 自动侦察、方向 Playbook 与接力记忆包**：`next --start` 返回的 JSON 已自带 `recon`（文件真实类型/伪后缀/尾藏ZIP/小源码预览/Web首屏指纹，同时落盘 `RECON.md`）、`playbook`（按题型定制的高命中速查单）、`handoff`（前任 Agent 留下的全部 `previous_logs` 与 `existing_scripts`）及 `latest_notices`（最新官方 Hint），第一轮直接读取并切入核心解题！
    - **3 次验证换假设铁律**：同一个思路连续验证失败 3 次，严禁死磕消耗上下文，立刻写一条 `ccb log` 切换全新假设或 `defer` 交接。
    - **赛末高分题多模型赛马 (`race-solve`)**：最后 2 小时若场上只剩少数最高分 `deferred` 硬骨头，多个不同模型可并发执行 `.\ccb.exe race-solve <ID> --worker <模型名>-race`，各自在独立子目录 `race_<worker>/` 互不覆盖地赛马攻克，谁先 `submit` 成功即全队得分！
+   - **内置零依赖秒杀工具箱 (`.\ccb.exe kit ...`，即使在干净裸机 Windows 也可直接调用)**：
+     - `.\ccb.exe kit decode "<文本或文件路径>"`：自动多层剥洋葱解码（Base64/32/16/85/58、Hex+zlib、URL、Morse、ROT13/Caesar、倒序等），一击秒解 Misc 编码嵌套题；
+     - `.\ccb.exe kit rsa -n <N> -e <E> -c <C> [--factordb]`：内置 10 合 1 纯 Python RSA 自动攻击器（小指数开方/Wiener/Fermat/Pollard p-1/Rho/共模 `--e2 --c2`/共因子 `--n2`/FactorDB）；
+     - `.\ccb.exe kit strings <文件路径> [--carve]`：跨平台 `strings`（ASCII+UTF-16LE）+ 常见密码算法常量识别（AES/SM4 S-Box、TEA/XXTEA `0x9e3779b9`、MD5/ChaCha20）+ 自动分离解压尾藏 ZIP；
+     - 若同目录存在 `tools/crypto-attacks/`（可通过 `.\ccb.exe kit setup-env --crypto-attacks` 一键拉取），解高难密码题可直接导入其中的现成攻击脚本。
    - **本机与 WSL Linux 工具链提示**：
      - 若 `recon.wsl` 显示已就绪（或 `.\ccb.exe doctor` 检测到本机装有 WSL Ubuntu/Kali），遇到 PWN / Reverse / Forensics / Stego 题可直接用 `wsl <命令>`（配合 `recon.wsl.workspace_path`，即 `/mnt/<盘符>/...`）调用 `file / strings / readelf / objdump / gdb / radare2 / exiftool / binwalk / tshark / 7z / steghide / zsteg / checksec` 等 Linux 原生工具；
      - 若本机未装 WSL，可直接使用 Windows Python 预装的 `pycryptodome / gmpy2 / sympy / z3 / pwntools / capstone / pyelftools / scapy / Pillow / cv2 / openpyxl / python-docx / exifread / oletools / pypdf / py7zr / rarfile / qrcode / jwt` 等全套库解题。
