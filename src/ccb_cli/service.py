@@ -841,6 +841,7 @@ class CcbService:
         offline_only: bool = False,
         include_paused: bool = False,
         only_deferred: bool = False,
+        first_blood: bool = False,
         min_solves: int = 0,
         download: bool = True,
         start_env: bool = True,
@@ -860,6 +861,7 @@ class CcbService:
                     offline_only=offline_only,
                     include_paused=include_paused,
                     only_deferred=only_deferred,
+                    first_blood=first_blood,
                     min_solves=min_solves,
                 )
                 claimed = hub_res.get("claimed")
@@ -892,6 +894,7 @@ class CcbService:
                     offline_only=offline_only,
                     include_paused=include_paused,
                     only_deferred=only_deferred,
+                    first_blood=first_blood,
                     min_solves=min_solves,
                 )
                 if claimed is None:
@@ -935,6 +938,7 @@ class CcbService:
         offline_only: bool = False,
         include_paused: bool = False,
         only_deferred: bool = False,
+        first_blood: bool = False,
         min_solves: int = 0,
         download: bool = True,
         start_env: bool = False,
@@ -957,6 +961,7 @@ class CcbService:
                 offline_only=offline_only,
                 include_paused=include_paused,
                 only_deferred=only_deferred,
+                first_blood=first_blood,
                 min_solves=min_solves,
                 download=download,
                 start_env=start_env and len(assignments) == 0,

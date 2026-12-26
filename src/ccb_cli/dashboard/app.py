@@ -53,6 +53,7 @@ class HubClaimRequest(BaseModel):
     offline_only: bool = False
     include_paused: bool = False
     only_deferred: bool = False
+    first_blood: bool = False
     min_solves: int = 0
 
 
@@ -378,6 +379,7 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
                 offline_only=req.offline_only,
                 include_paused=req.include_paused,
                 only_deferred=req.only_deferred,
+                first_blood=req.first_blood,
                 min_solves=req.min_solves,
             )
             if claimed is None:

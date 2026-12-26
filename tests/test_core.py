@@ -353,3 +353,22 @@ def test_multi_pc_lan_hub_zero_collision_and_log_aggregation(tmp_path: Path) -> 
     pc3_svc.close()
     cap_check.close()
 
+
+def test_first_blood_claim_order(tmp_path: Path) -> None:
+    cfg = AppConfig.load(root_dir=tmp_path)
+    svc = CcbService(cfg, client=FakeCcbClient())  # type: ignore[arg-type]
+    svc.use_race("race-fb", name="一血测试赛")
+
+    svc.db.upsert_challenge_summary(challenge_id="fb-popular", race_id="race-fb", title="Popular", category="Crypto", score=100, solves_count=50)
+    svc.db.upsert_challenge_summary(challenge_id="fb-zero-hard", race_id="race-fb", title="ZeroHard", category="Crypto", score=400, solves_count=0)
+    svc.db.upsert_challenge_summary(challenge_id="fb-zero-easy", race_id="race-fb", title="ZeroEasy", category="Crypto", score=100, solves_count=0)
+    svc.db.upsert_challenge_summary(challenge_id="fb-one-solve", race_id="race-fb", title="OneSolve", category="Crypto", score=150, solves_count=1)
+
+    # First-blood mode picks 0-solve lowest-score first, then 0-solve higher-score, then 1-solve, then 50-solve!
+    c1 = svc.db.atomic_claim_next(race_id="race-fb", worker_id="w1", first_blood=True)
+    c2 = svc.db.atomic_claim_next(race_id="race-fb", worker_id="w2", first_blood=True)
+    c3 = svc.db.atomic_claim_next(race_id="race-fb", worker_id="w3", first_blood=True)
+    c4 = svc.db.atomic_claim_next(race_id="race-fb", worker_id="w4", first_blood=True)
+    assert [c["id"] for c in (c1, c2, c3, c4) if c] == ["fb-zero-easy", "fb-zero-hard", "fb-one-solve", "fb-popular"]
+    svc.close()
+

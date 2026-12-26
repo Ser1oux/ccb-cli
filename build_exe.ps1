@@ -65,9 +65,9 @@ pause
 3. 【第 5 条裁判要求】：每道题在分析、验证与解出节点，务必调用 .\ccb.exe log <题目ID> --stage analysis/solution/verify --worker <worker名> --content "<完整推理过程>" 记录推理分析日志；赛后执行 .\ccb.exe export-log 一键导出裁判审查包。
 4. 区分两种暂放/放弃：题目能做但过于繁杂/耗时用 .\ccb.exe defer <题目ID> --reason "原因" 归入「暂缓攻坚」分区；仅客观无法解时用 .\ccb.exe giveup <题目ID> --reason "原因"。
 
-并行分工：
-- 子代理 sub-scene（1 个）：负责动态靶机题，循环执行 .\ccb.exe next --start --worker sub-scene
-- 子代理 sub-1 / sub-2 / sub-3（3 个并行）：负责离线题，各自循环执行 .\ccb.exe next --start --worker <自己的名字> --offline-only
+并行分工（开赛黄金期加 --first-blood 优先抢全场 0 解一血，单题 6-8 分钟无突破立刻 defer 切下一题）：
+- 子代理 sub-scene（1 个）：负责动态靶机题，循环执行 .\ccb.exe next --start --worker sub-scene --first-blood
+- 子代理 sub-1 / sub-2 / sub-3（3 个并行）：负责离线题，各自循环执行 .\ccb.exe next --start --worker <自己的名字> --offline-only --first-blood
 "@ | Set-Content -Encoding UTF8 (Join-Path $releaseDir "丢给Agent的提示词.txt")
 
 Write-Host "`nBuild finished! Portable kit is ready in: $releaseDir" -ForegroundColor Green

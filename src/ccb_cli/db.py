@@ -556,6 +556,7 @@ class Database:
         offline_only: bool = False,
         include_paused: bool = False,
         only_deferred: bool = False,
+        first_blood: bool = False,
         min_solves: int = 0,
         now: float | None = None,
     ) -> dict[str, Any] | None:
@@ -578,7 +579,7 @@ class Database:
                 "online = 1",
             ]
             params: list[Any] = [race_id, *statuses]
-            if min_solves > 0:
+            if min_solves > 0 and not first_blood:
                 where.append("solves_count >= ?")
                 params.append(min_solves)
             if category:
@@ -587,15 +588,16 @@ class Database:
             if offline_only:
                 where.append("with_scene = 0")
                 where.append("LOWER(category) NOT IN ('web', 'pwn')")
+            order_sql = (
+                "CASE WHEN solves_count = 0 THEN 0 ELSE 1 END, solves_count ASC, score ASC, id ASC"
+                if first_blood
+                else "CASE status WHEN 'paused' THEN 0 ELSE 1 END, solves_count DESC, score ASC, id ASC"
+            )
             row = conn.execute(
                 f"""
                 SELECT * FROM challenges
                 WHERE {' AND '.join(where)}
-                ORDER BY
-                    CASE status WHEN 'paused' THEN 0 ELSE 1 END,
-                    solves_count DESC,
-                    score ASC,
-                    id ASC
+                ORDER BY {order_sql}
                 LIMIT 1
                 """,
                 params,

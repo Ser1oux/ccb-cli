@@ -845,9 +845,9 @@ async function copyAgentPrompt() {
 3. 【第 5 条强制要求】：每道题在关键分析节点与解题成功后，务必调用 .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker <worker名> --content "<详细推理分析过程与脚本逻辑>" 完整记录推理分析日志，赛后统一执行 .\\ccb.exe export-log 导出裁判审查包！
 4. 区分两种暂停/放弃：能做但过于繁杂/耗时的题执行 .\\ccb.exe defer <ID> --reason "原因" 归入「暂缓攻坚」分区；仅在附件损坏/环境不可用等客观无法解时执行 .\\ccb.exe giveup <ID> --reason "原因"。
 
-并行分工：
-- 1 个靶机子代理（--worker sub-scene）：负责有动态靶机的题目（.\\ccb.exe next --start --worker sub-scene）
-- 3 个离线子代理（--worker sub-1 / sub-2 / sub-3）：加 --offline-only 并行攻克 Crypto / MISC / Reverse / Forensics，互不干扰！`;
+并行分工（开赛黄金期加 --first-blood 优先抢全场 0 解一血，单题 6-8 分钟无突破立刻 defer 切下一题）：
+- 1 个靶机子代理（--worker sub-scene）：负责有动态靶机的题目（.\\ccb.exe next --start --worker sub-scene --first-blood）
+- 3 个离线子代理（--worker sub-1 / sub-2 / sub-3）：加 --offline-only --first-blood 并行攻克 Crypto / MISC / Reverse / Forensics，互不干扰！`;
   try { await navigator.clipboard.writeText(prompt); showToast('已复制长城杯合规多代理提示词！'); }
   catch { window.prompt('复制以下提示词：', prompt); }
 }

@@ -402,13 +402,19 @@ def next_cmd(
     offline_only: bool = typer.Option(False, "--offline-only", help="仅领取离线无靶机题"),
     include_paused: bool = typer.Option(False, "--include-paused", help="允许包含 paused 题目"),
     deferred: bool = typer.Option(False, "--deferred", help="仅从「暂缓攻坚」(deferred) 分区认领题目"),
+    first_blood: bool = typer.Option(
+        False,
+        "--first-blood",
+        "--fb",
+        help="一血优先模式：优先认领全场 0 解（solves_count=0）且分值从低到高的题目，冲刺一血/二血",
+    ),
     min_solves: int = typer.Option(0, "--min-solves", min=0, help="最低解出人数（正式赛默认 0 以便开赛即可领题）"),
     start: bool = typer.Option(False, "--start", help="原子认领并立即开始（拉详情/下附件/开靶机/开始计时）"),
     no_download: bool = typer.Option(False, "--no-download", help="不自动下载附件"),
     no_env: bool = typer.Option(False, "--no-env", help="不自动启动靶机"),
     human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
 ) -> None:
-    """原子认领下一道未做题目（优先解出数高且低分热身题，并发安全防撞题）。"""
+    """原子认领下一道未做题目（默认稳分优先解出数高；加 --first-blood 开启一血优先模式）。"""
     svc = _get_service()
     try:
         if start:
@@ -418,6 +424,7 @@ def next_cmd(
                 offline_only=offline_only,
                 include_paused=include_paused,
                 only_deferred=deferred,
+                first_blood=first_blood,
                 min_solves=min_solves,
                 download=not no_download,
                 start_env=not no_env,
@@ -437,14 +444,17 @@ def next_cmd(
         else:
             rid = svc._require_race_id()
             status_filter = "deferred" if deferred else "todo"
-            lst = svc.list_challenges(race_id=rid, category=category, status=status_filter, limit=20)
+            lst = svc.list_challenges(race_id=rid, category=category, status=status_filter, limit=200)
+            items = lst["items"]
+            if first_blood:
+                items = sorted(items, key=lambda x: (0 if x["solves_count"] == 0 else 1, x["solves_count"], x["score"], x["id"]))
             picked = None
-            for it in lst["items"]:
+            for it in items:
                 if it["remote_solved"]:
                     continue
                 if offline_only and (it["with_scene"] or it["category"].lower() in ("web", "pwn")):
                     continue
-                if min_solves > 0 and it["solves_count"] < min_solves:
+                if min_solves > 0 and not first_blood and it["solves_count"] < min_solves:
                     continue
                 picked = it
                 break
@@ -471,6 +481,7 @@ def claim_cmd(
     category: Optional[str] = typer.Option(None, "--category", "-c", help="限定分类"),
     offline_only: bool = typer.Option(False, "--offline-only", help="仅认领离线题"),
     deferred: bool = typer.Option(False, "--deferred", help="仅从暂缓攻坚分区认领"),
+    first_blood: bool = typer.Option(False, "--first-blood", "--fb", help="一血优先模式（优先认领 0 解题）"),
     no_download: bool = typer.Option(False, "--no-download", help="不自动下载附件"),
     start_env: bool = typer.Option(False, "--start-env", help="为首题自动启动靶机"),
     human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
@@ -484,6 +495,7 @@ def claim_cmd(
             category=category,
             offline_only=offline_only,
             only_deferred=deferred,
+            first_blood=first_blood,
             download=not no_download,
             start_env=start_env,
         )

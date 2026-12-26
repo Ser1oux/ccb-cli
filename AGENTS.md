@@ -44,15 +44,17 @@
    ```
    - 赛前可先切到 `场景实操-演示赛` (`3d7b0fe54253925b47244fcea8010240`) 联调；正式初赛开赛后执行 `race list` + `race use <正式race_id>` 无缝切换。
 
-2. **多子代理并发分工**：
+2. **多子代理并发分工（支持「🔥 一血优先模式 `--first-blood`」）**：
+   - **开赛黄金期抢一血（推荐开赛前 90 分钟加 `--first-blood` / `--fb`）**：优先原子认领全场 `solves_count=0` 且分值从低到高的题目，单题 6–8 分钟无清晰突破口立刻 `defer` 切下一题！
    - **1 个靶机子代理（`--worker sub-scene`）**：负责带动态靶机的题目：
      ```powershell
-     .\ccb.exe next --start --worker sub-scene
+     .\ccb.exe next --start --worker sub-scene --first-blood
      ```
    - **N 个离线子代理（`--worker sub-1`, `sub-2`, `sub-3`）**：加 `--offline-only` 零冲突并行：
      ```powershell
-     .\ccb.exe next --start --worker sub-1 --offline-only
+     .\ccb.exe next --start --worker sub-1 --offline-only --first-blood
      ```
+   - **中后期稳分模式**：去掉 `--first-blood`，自动按 `solves_count DESC` 优先扫荡已有解出的高通过率题目。
 
 3. **每个子代理单题闭环**：
    - 在返回的 `workspace_path` 内独立分析题目，关键节点用 `.\ccb.exe log <ID> --stage ... --content "..."` 记录推理日志；

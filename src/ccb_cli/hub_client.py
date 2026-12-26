@@ -130,6 +130,7 @@ class HubClient:
         offline_only: bool = False,
         include_paused: bool = False,
         only_deferred: bool = False,
+        first_blood: bool = False,
         min_solves: int = 0,
     ) -> dict[str, Any]:
         return self._call(
@@ -142,6 +143,7 @@ class HubClient:
                 "offline_only": offline_only,
                 "include_paused": include_paused,
                 "only_deferred": only_deferred,
+                "first_blood": first_blood,
                 "min_solves": min_solves,
             },
         )
