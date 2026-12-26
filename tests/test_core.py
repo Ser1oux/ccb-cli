@@ -299,6 +299,7 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     assert "writeup_path" in r_wu.json()
     ov = tc.get("/api/overview").json()
     assert "contest_window" in ov and "token_expiring_soon" in ov
+    assert ov.get("version") == "0.3.0"
 
 
 def test_multi_pc_lan_hub_zero_collision_and_log_aggregation(tmp_path: Path) -> None:

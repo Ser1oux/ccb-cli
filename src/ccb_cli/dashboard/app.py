@@ -13,6 +13,7 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
+from .. import __version__
 from ..ccb_client import CcbError
 from ..config import AppConfig
 from ..hub_client import get_local_lan_ips
@@ -125,7 +126,7 @@ class HubSnapshotRequest(BaseModel):
 
 def create_app(config: AppConfig | None = None, *, enable_background_radar: bool = False) -> FastAPI:
     cfg = config or AppConfig.load()
-    app = FastAPI(title="信安竞赛·长城杯 AI 协同控制台", version="0.2.0")
+    app = FastAPI(title="信安竞赛·长城杯 AI 协同控制台", version=__version__)
 
     radar_state: dict[str, Any] = {
         "enabled": enable_background_radar,
@@ -226,6 +227,7 @@ def create_app(config: AppConfig | None = None, *, enable_background_radar: bool
         svc = get_svc()
         try:
             stats = svc.get_stats(race_id=race_id)
+            stats["version"] = __version__
             stats["root_dir"] = str(cfg.root_dir)
             stats["hub_server"] = {
                 "host": cfg.panel_host,

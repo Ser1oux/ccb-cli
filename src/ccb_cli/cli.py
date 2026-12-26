@@ -15,6 +15,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
+from . import __version__
 from .ccb_client import AuthRequiredError, CcbError, SceneBusyError
 from .config import AppConfig
 from .recon import sanitize_text
@@ -996,6 +997,12 @@ def kit_setup_env_cmd(
         _emit("kit setup-env", res, human=human, human_render=_render)
     except Exception as exc:
         _handle_error("kit setup-env", exc, human)
+
+
+@app.command("version")
+def version_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类可读输出")) -> None:
+    """显示当前 ccb-cli 版本号。"""
+    _emit("version", {"version": __version__}, human=human, human_render=lambda d: console.print(f"ccb-cli v{d['version']}"))
 
 
 # ---- stats & dashboard ----

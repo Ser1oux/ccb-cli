@@ -323,6 +323,14 @@
   }
   .countdown-pill.live { color: var(--nv-acid); background: var(--nv-acid-soft); border-color: var(--nv-acid-border); }
   .countdown-pill.urgent { color: #fbbf24; background: var(--nv-warning-soft); border-color: rgba(255, 159, 10, 0.45); animation: pulse 1.8s infinite; }
+  .ver-pill {
+    display: inline-flex; align-items: center;
+    font-size: 10.5px; font-weight: 500; color: var(--nv-ink-3);
+    background: var(--nv-inset);
+    border: 1px solid var(--nv-line);
+    padding: 2px 8px; border-radius: 999px;
+    letter-spacing: 0.03em;
+  }
   .token-warn { animation: pulse 1.6s infinite; }
   @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.38; transform: scale(0.88); } }
 
@@ -748,6 +756,7 @@
         <div style="min-width:0;">
           <div class="brand-title">
             信安竞赛·长城杯 AI 协同控制台
+            <span class="ver-pill mono" id="appVersion" title="当前 ccb-cli 版本">v0.3.0</span>
             <span class="live-dot">第5条合规日志</span>
             <span class="countdown-pill mono" id="contestCountdown" title="正式初赛 8 小时赛程倒计时">⏱ 加载中...</span>
           </div>
@@ -1056,6 +1065,8 @@ async function fetchOverview() {
   liveState.fetchedAtMs = Date.now();
   const s = overviewData.summary;
 
+  const verEl = document.getElementById('appVersion');
+  if (verEl && overviewData.version) verEl.textContent = `v${overviewData.version}`;
   const radarTag = (overviewData.auto_sync && overviewData.auto_sync.enabled) ? ' · 90s 自动雷达ON' : '';
   document.getElementById('subInfo').textContent =
     `${overviewData.event_name || '信安竞赛·长城杯'} · 最近同步 ${fmtTime(overviewData.last_sync_at)} · 推理日志 ${overviewData.reasoning_logs_count} 条${radarTag}`;
