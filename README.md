@@ -56,7 +56,7 @@
 
 ### 1. 开箱即用下载（推荐 · Windows 免安装 Python）
 
-前往 [GitHub Releases](https://github.com/Ser1oux/ccb-cli/releases/latest) 下载 `ccb-cli-v0.3.7-windows-x64.zip` 并解压：
+前往 [GitHub Releases](https://github.com/Ser1oux/ccb-cli/releases/latest) 下载 `ccb-cli-v0.3.8-windows-x64.zip` 并解压：
 1. 双击运行 `CcbPanel.exe`（自动打开 `http://127.0.0.1:8766/`；多机联机协同请队长机双击 `启动队长主机面板(局域网多机).bat`）；
 2. 在浏览器登录 `ccb.xctf.org.cn` 完成图形验证与《参赛承诺书》，`F12 → Console` 执行 `copy(document.cookie)`，回到面板点「导入会话凭据」粘贴保存；
 3. 点「刷新赛项」切到目标赛项 → 点「⚡ 同步题单」；

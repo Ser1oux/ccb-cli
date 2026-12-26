@@ -49,6 +49,23 @@ class SceneBusyError(CcbError):
         self.active_scene = active_scene
 
 
+def extract_race_id_from_input(raw: str) -> str:
+    """Extract a 32-char race_id from a raw ID or full browser URL (e.g. `/flag/<race_id>/GuidePage`)."""
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    if "://" in s or "/" in s or "?" in s:
+        for pat in (
+            r"/(?:flag|race|jeopardy|contest|challenge)/([0-9a-fA-F]{16,64})(?:/|$|\?)",
+            r"[?&]race_id=([0-9a-fA-F\-_]{6,64})",
+            r"\b([0-9a-fA-F]{32})\b",
+        ):
+            m = re.search(pat, s)
+            if m:
+                return m.group(1).strip()
+    return s.strip("/ ")
+
+
 def parse_browser_credentials(raw: str) -> dict[str, str]:
     """Accept either a raw JWT string, `JWT <token>`, `Bearer <token>`, or a full `document.cookie` string.
 
@@ -397,8 +414,30 @@ class CcbClient:
 
     def fetch_event_detail(self, event_id: str | None = None) -> dict[str, Any]:
         eid = event_id or self.config.event_id
-        data = self._request_json("GET", f"/api/ad/community/public/events/{eid}/", auth=False)
-        return data.get("data") or {}
+        self._reload_auth()
+        d: dict[str, Any] = {}
+        # Prefer authenticated request when JWT is present so regional/private division races are visible
+        if self._jwt_token:
+            try:
+                data = self._request_json("GET", f"/api/ad/community/public/events/{eid}/", auth=True, retries=1)
+                d = data.get("data") or {}
+            except (AuthRequiredError, CcbError):
+                d = {}
+        if not d:
+            data = self._request_json("GET", f"/api/ad/community/public/events/{eid}/", auth=False)
+            d = data.get("data") or {}
+        # Fallback: if authenticated and public event detail returned empty races, probe private event route
+        if self._jwt_token and not (d.get("races") or []):
+            for alt_path in (f"/api/ad/community/events/{eid}/", f"/api/ct/web/events/{eid}/"):
+                try:
+                    alt = self._request_json("GET", alt_path, auth=True, retries=0)
+                    alt_d = alt.get("data") or {}
+                    if isinstance(alt_d, dict) and (alt_d.get("races") or []):
+                        d = {**d, "races": alt_d["races"]}
+                        break
+                except (AuthRequiredError, CcbError):
+                    continue
+        return d
 
     # ---- Jeopardy Contest APIs (/api/ct/web/jeopardy_race/race/...) ----
 

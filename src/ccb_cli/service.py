@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError, decode_jwt_payload
+from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError, decode_jwt_payload, extract_race_id_from_input
 from .config import AppConfig, DEFAULT_CONTEST_END, DEFAULT_CONTEST_START, load_auth_data
 from .db import Database
 from .hub_client import HubClient, load_hub_config, save_hub_config
@@ -370,10 +370,12 @@ class CcbService:
         now = time.time()
         self.db.set_meta("event_id", eid)
         self.db.set_meta("event_name", str(event.get("name") or "信安竞赛·长城杯"))
+        live_ids: set[str] = set()
         for rc in races:
             rid = str(rc.get("race_id") or rc.get("id") or "").strip()
             if not rid:
                 continue
+            live_ids.add(rid)
             self.db.upsert_race(
                 race_id=rid,
                 event_id=eid,
@@ -385,8 +387,15 @@ class CcbService:
                 race_url=rc.get("race_url"),
                 now=now,
             )
+        # Prune delisted/removed pre-contest test races that have no local challenge records
+        pruned = self.db.prune_stale_races(eid, live_ids)
+        cur_active = self.db.get_meta("active_race_id")
+        if cur_active and self.db.get_race(cur_active) is None:
+            self.db.set_meta("active_race_id", "")
+            self.db.set_meta("active_race_name", "")
+            cur_active = ""
         # Auto-select active race if none selected yet (prefer currently ongoing race)
-        if not self.db.get_meta("active_race_id") and races:
+        if not cur_active and races:
             now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             chosen = races[-1]
             for rc in races:
@@ -398,21 +407,44 @@ class CcbService:
             self.use_race(str(chosen.get("race_id") or chosen.get("id")))
 
         all_races = self.db.list_races()
-        self.db.log_event("sync", f"同步赛事列表完成：共 {len(all_races)} 个赛项")
+        self.db.log_event(
+            "sync",
+            f"同步赛事列表完成：官网返回 {len(live_ids)} 个赛项（本地共 {len(all_races)} 个"
+            + (f"，已清理 {pruned} 个已下架测试赛项" if pruned else "")
+            + "）",
+        )
         return {
             "event_id": eid,
             "event_name": str(event.get("name") or ""),
             "active_race_id": self.get_active_race_id(),
+            "pruned_stale": pruned,
             "races": all_races,
         }
 
     def use_race(self, race_id: str, name: str | None = None) -> dict[str, Any]:
-        rid = race_id.strip()
+        rid = extract_race_id_from_input(race_id)
         if not rid:
-            raise CcbError("race_id 不能为空。")
+            raise CcbError("无法识别有效的 race_id，请直接粘贴 32 位赛项 ID 或浏览器进入比赛后的完整网址。")
         race = self.db.get_race(rid)
         if race is None:
-            self.db.upsert_race(race_id=rid, event_id=self.config.event_id, name=name or rid)
+            resolved_name = name or rid
+            st_time = None
+            en_time = None
+            try:
+                base = self.client.get_race_base(rid)
+                if isinstance(base, dict):
+                    resolved_name = str(base.get("name") or base.get("title") or resolved_name).strip() or resolved_name
+                    st_time = base.get("start_time")
+                    en_time = base.get("end_time")
+            except Exception:
+                pass
+            self.db.upsert_race(
+                race_id=rid,
+                event_id=self.config.event_id,
+                name=resolved_name,
+                start_time=st_time,
+                end_time=en_time,
+            )
             race = self.db.get_race(rid)
         self.db.set_meta("active_race_id", rid)
         self.db.set_meta("active_race_name", str((race or {}).get("name") or rid))

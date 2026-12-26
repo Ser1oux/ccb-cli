@@ -11,7 +11,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from ccb_cli.ccb_client import CcbError, SceneBusyError, decode_jwt_payload, parse_browser_credentials
+from ccb_cli.ccb_client import CcbError, SceneBusyError, decode_jwt_payload, extract_race_id_from_input, parse_browser_credentials
 from ccb_cli.config import AppConfig
 from ccb_cli.dashboard.app import create_app
 from ccb_cli.service import CcbService
@@ -319,7 +319,10 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     assert "writeup_path" in r_wu.json()
     ov = tc.get("/api/overview").json()
     assert "contest_window" in ov and "token_expiring_soon" in ov
-    assert ov.get("version") == "0.3.7"
+    assert ov.get("version") == "0.3.8"
+    assert extract_race_id_from_input("https://ccb.xctf.org.cn/saas/contest/web/contest/flag/a9cd628d795d5a6b68eeebd7e26795e2/GuidePage") == "a9cd628d795d5a6b68eeebd7e26795e2"
+    r_url = tc.post("/api/races/use", json={"race_id": "https://ccb.xctf.org.cn/saas/contest/web/contest/flag/0123456789abcdef0123456789abcdef/GuidePage"})
+    assert r_url.status_code == 200 and r_url.json()["active_race_id"] == "0123456789abcdef0123456789abcdef"
     assert ov.get("scene_limit", {}).get("mode") == "auto"
     r_lim = tc.post("/api/actions/env/limit", json={"mode": "manual", "max_scenes": 2})
     assert r_lim.status_code == 200 and r_lim.json()["effective_limit"] == 2

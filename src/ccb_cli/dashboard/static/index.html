@@ -756,7 +756,7 @@
         <div style="min-width:0;">
           <div class="brand-title">
             信安竞赛·长城杯 AI 协同控制台
-            <span class="ver-pill mono" id="appVersion" title="当前 ccb-cli 版本">v0.3.7</span>
+            <span class="ver-pill mono" id="appVersion" title="当前 ccb-cli 版本">v0.3.8</span>
             <span class="live-dot">第5条合规日志</span>
             <span class="countdown-pill mono" id="contestCountdown" title="正式初赛 8 小时赛程倒计时">⏱ 加载中...</span>
           </div>
@@ -766,7 +766,8 @@
 
       <div class="toolbar">
         <select id="raceSelect" onchange="switchRace()" title="切换当前赛项" style="max-width:210px;border-radius:999px;padding-left:14px;padding-right:14px;"></select>
-        <button class="sm" onclick="syncRaces()" title="从官网刷新赛项列表">刷新赛项</button>
+        <button class="sm" onclick="syncRaces()" title="从官网刷新赛项列表（已登录会自动带鉴权头拉取分赛区赛项）">刷新赛项</button>
+        <button class="sm" onclick="pasteRaceUrl()" title="兜底切赛项：直接粘贴浏览器进入比赛后的完整网址或 32 位 race_id">🔗 粘网址</button>
         <button id="btnHub" class="sm" onclick="toggleHubCard()" title="局域网多电脑多Agent防撞题联机">🌐 多机协同</button>
         <button class="sm" onclick="runDoctorCheck()" title="1秒赛前体检：登录态/JWT、赛项接口、Hub、本机Python CTF库与WSL工具链">🩺 体检</button>
         <button id="btnAuth" class="account-btn" onclick="toggleAuthCard()">导入会话凭据</button>
@@ -1105,7 +1106,7 @@ async function fetchOverview() {
   if (races.length) {
     sel.innerHTML = races.map(r => `<option value="${esc(r.race_id)}" ${r.race_id === overviewData.active_race_id ? 'selected' : ''}>${esc(r.short_name ? `[${r.short_name}] ${r.name}` : r.name)}</option>`).join('');
   } else {
-    sel.innerHTML = '<option value="">请先点击「刷新赛项」</option>';
+    sel.innerHTML = '<option value="">等待官方放赛项（可点「刷新」或「🔗 粘网址」）</option>';
   }
 
   const btnAuth = document.getElementById('btnAuth');
@@ -1367,6 +1368,15 @@ async function switchRace() {
   if (!rid) return;
   const res = await fetch('/api/races/use', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ race_id: rid }) });
   if (res.ok) { showToast('已切换赛项'); await refreshAll(); }
+}
+async function pasteRaceUrl() {
+  const raw = window.prompt('粘贴浏览器进入比赛后的完整网址（例如 .../flag/<32位ID>/...）或直接粘贴 race_id：', '');
+  if (!raw || !raw.trim()) return;
+  const res = await fetch('/api/races/use', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ race_id: raw.trim() }) });
+  const d = await res.json();
+  if (!res.ok) return showToast('识别失败: ' + (d.detail || res.status));
+  showToast(`✅ 已锁定赛项：${(d.race && d.race.name) || d.active_race_id}`);
+  await refreshAll();
 }
 async function syncChallenges() {
   const res = await fetch('/api/actions/sync', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({}) });

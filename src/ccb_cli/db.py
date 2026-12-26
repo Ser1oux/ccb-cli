@@ -289,6 +289,24 @@ class Database:
             rows = conn.execute("SELECT * FROM races ORDER BY start_time DESC, race_id ASC").fetchall()
             return [dict(r) for r in rows]
 
+    def prune_stale_races(self, event_id: str, keep_race_ids: set[str]) -> int:
+        """Remove delisted/test races for `event_id` that have zero local challenges synced."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT r.race_id FROM races r
+                WHERE r.event_id = ?
+                  AND NOT EXISTS (SELECT 1 FROM challenges c WHERE c.race_id = r.race_id)
+                """,
+                (event_id,),
+            ).fetchall()
+            to_del = [r["race_id"] for r in rows if r["race_id"] not in keep_race_ids]
+            if not to_del:
+                return 0
+            placeholders = ",".join("?" for _ in to_del)
+            cur = conn.execute(f"DELETE FROM races WHERE race_id IN ({placeholders})", to_del)
+            return int(cur.rowcount)
+
     def get_race(self, race_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM races WHERE race_id = ?", (race_id,)).fetchone()
