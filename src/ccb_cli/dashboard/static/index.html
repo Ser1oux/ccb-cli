@@ -273,7 +273,7 @@
       <button class="sm" onclick="syncRaces()" title="从官网刷新赛项列表">刷新赛项</button>
       <button id="btnHub" class="sm" onclick="toggleHubCard()" title="局域网多电脑多Agent防撞题联机">🌐 多机协同</button>
       <button id="btnAuth" class="account-btn" onclick="toggleAuthCard()">导入会话凭据</button>
-      <button class="emerald" onclick="copyAgentPrompt()">✨ 复制协同提示词</button>
+      <button class="emerald" onclick="togglePromptCard()">✨ 作战提示词</button>
       <button class="violet" onclick="exportLogs()">📝 导出推理日志</button>
       <button class="primary" onclick="syncChallenges()">⚡ 同步题单</button>
       <button class="ghost" onclick="refreshAll()" title="立即刷新">↻</button>
@@ -286,6 +286,24 @@
 </header>
 
 <div class="wrap">
+  <!-- Agent Prompts Card (3 Specialized + 1 General) -->
+  <div class="card" id="promptCard" style="display:none;border-color:rgba(16,185,129,0.5);">
+    <div class="card-head" style="margin-bottom:10px;">
+      <h2>✨ 一镜到底 8 小时作战提示词（三路专攻 · 零撞题）</h2>
+      <div style="display:flex;gap:8px;">
+        <button class="emerald sm" onclick="copyActivePrompt()">📋 一键复制当前提示词</button>
+        <button class="sm ghost" onclick="document.getElementById('promptCard').style.display='none'">收起</button>
+      </div>
+    </div>
+    <div class="pill-bar" id="promptTabs" style="margin-bottom:10px;">
+      <button class="filter-pill active" data-pt="codex" onclick="selectPromptTab('codex')">① Codex (Astra 6.3 · Misc)</button>
+      <button class="filter-pill" data-pt="zcode" onclick="selectPromptTab('zcode')">② ZCode (GLM 5.4 · Web/Crypto/Rev + 接盘)</button>
+      <button class="filter-pill" data-pt="kimi" onclick="selectPromptTab('kimi')">③ WorkBuddy (Kimi · 其余方向/省额度)</button>
+      <button class="filter-pill" data-pt="general" onclick="selectPromptTab('general')">④ 通用全方向</button>
+    </div>
+    <textarea id="promptPreview" rows="13" readonly style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.55;resize:vertical;"></textarea>
+  </div>
+
   <!-- LAN Multi-PC Team Hub Card -->
   <div class="card" id="hubCard" style="display:none;border-color:rgba(16,185,129,0.45);">
     <div class="card-head" style="margin-bottom:10px;">
@@ -636,7 +654,7 @@ async function fetchOverview() {
       </div>`).join('');
   } else {
     curCard.classList.remove('active-border');
-    curList.innerHTML = `<div class="empty-deck"><span>当前空闲 · 点击右侧按钮复制长城杯协同提示词即可开打</span><button class="sm emerald" onclick="copyAgentPrompt()">复制提示词</button></div>`;
+    curList.innerHTML = `<div class="empty-deck"><span>当前空闲 · 点击右侧按钮展开并复制三路专攻提示词即可开打</span><button class="sm emerald" onclick="togglePromptCard(true)">查看/复制提示词</button></div>`;
   }
 
   // Scene
@@ -835,35 +853,133 @@ async function openDetail(id) {
 }
 function closeModal() { document.getElementById('detailModal').classList.remove('open'); }
 
-async function copyAgentPrompt() {
+let activePromptTab = 'codex';
+
+function buildPromptText(kind) {
   const dir = (overviewData && overviewData.root_dir) || '.';
-  const prompt = `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后全程自主参加【信安竞赛·长城杯（8 小时初赛）】，从现在一直持续作战到全部可解题扫清或比赛结束，不要只做一两题就停！
+  if (kind === 'codex') {
+    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【Misc 杂项专项代理（Codex / Astra 6.3）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到 Misc 全部清零或比赛结束，绝不要做一两题就停！
 
-【多 Agent 共存防撞铁律】（本机可能同时开着 Codex / Claude Code / Antigravity / Cursor 等多个 AI，且可能多台电脑联机）：
-1. 为你自己（以及如果你开启子代理，为每个子代理）起一个唯一且带自身平台前缀的 --worker 名称，例如：codex-1 / claude-1 / agy-1 / cursor-1（或者直接传 --worker auto 让 CLI 自动生成唯一 ID），严禁和其他窗口共用同一个 worker 名称！
-2. 严禁自己扫 workspaces/ 挑题或重做已解题！所有领题必须且只能通过 .\\ccb.exe next --start 原子领取（内置 SQLite / 队长 Hub 全局锁，多软件多电脑并发绝不撞题、自动跳过已解题）。
-3. 严禁扫描比赛平台或盲猜 Flag 刷接口；严禁读取或打印 data/auth.json。
+【你的专属分工范围（与 ZCode / WorkBuddy 三路互补，零撞题）】：
+- 你只负责无动态靶机的 Misc（杂项）方向！
+- 所有领题命令必须固定带上：--offline-only --category Misc（严禁碰 Crypto / Web / PWN / Reverse 或任何动态靶机题）。
+- 为你自己（以及若开子代理，为每个子代理）起唯一前缀：--worker codex-1（多子代理依次 codex-1、codex-2、codex-3，或传 --worker auto），绝不与其他窗口共用 worker 名。
+- 严禁扫描比赛平台、严禁盲猜 Flag、严禁读取或打印 data/auth.json、严禁自己扫 workspaces/ 重做已解题。
 
-【全自动 8 小时四阶段作战循环（全程自主切换，无需人类干预）】：
-- 启动检查：先运行 .\\ccb.exe auth status 与 .\\ccb.exe sync（以及 .\\ccb.exe race notices 查看官方公告）。若 auth 未通过，立即停止并提醒我导入 Cookie。
-- 阶段 1 · 开赛抢一血（优先冲全场 0 解题）：
-  - 如果你支持子代理，开 3~4 个并行子代理（至少 2~3 个离线 --offline-only 专攻 Crypto/Misc/Forensics/Reverse，最多 1 个负责带动态靶机的 Web/PWN）；如果单代理运行，直接先加 --offline-only 扫离线题，扫完再打靶机题。
-  - 领题命令：.\\ccb.exe next --start --worker <唯一名> --offline-only --first-blood（靶机代理去掉 --offline-only；若返回 scene_busy: true 立刻先切 --offline-only 离线题，绝不干等！）。
-  - 单题快刀止损：前 2 小时每题限时 **6~8 分钟**！无明确突破口立刻执行 .\\ccb.exe defer <ID> --reason "卡点与已尝试思路" 归入「暂缓攻坚」分区，秒切下一题抢一血！
-- 阶段 2 · 中盘扫荡稳分（0 解题清完后自动进入）：
-  - 去掉 --first-blood，循环 .\\ccb.exe next --start --worker <唯一名>（优先扫荡已有解出的高通过率题），单题限时放宽至 **15~20 分钟**。
-  - 每解出 3 题或每隔 ~20 分钟执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices，第一时间吃掉新放出的题目和官方 Hint！
-- 阶段 3 · 复仇「暂缓攻坚」分区（todo 队列为空时自动进入）：
-  - 循环 .\\ccb.exe next --start --worker <唯一名> --deferred，集中深度攻克之前暂放的复杂题。
-- 阶段 4 · 合规收尾（第 5 条裁判日志强制要求）：
-  - 每道题在关键分析节点、解题成功、或 defer/giveup 时，务必调用：
-    .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker <唯一名> --summary "一句话结论" --content "详细推理过程与脚本逻辑"
-  - 所有脚本与中间输出保留在各自 workspace_path 内（供赛后 4 小时内手写 Write-up）。
-  - 所有能做的题全部打完或临近 16:50 时，执行 .\\ccb.exe export-log 导出裁判审查包并汇报战果。
+【全自动 8 小时四阶段作战循环】：
+1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync 与 .\\ccb.exe race notices（若 auth 未通过立即停止提醒我导入 Cookie）。
+2. 阶段 1 · 开赛抢一血（前 2 小时）：
+   - 循环执行：.\\ccb.exe next --start --worker codex-1 --offline-only --category Misc --first-blood
+   - 单题快刀止损：6~8 分钟无明确突破口立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试方向" 归入「暂缓攻坚」分区，秒切下一题抢一血！
+3. 阶段 2 · 中盘扫荡稳分（Misc 0 解题清完后）：
+   - 去掉 --first-blood，循环 .\\ccb.exe next --start --worker codex-1 --offline-only --category Misc，单题限时放宽至 15~20 分钟。
+   - 每解出 3 题或每隔 ~20 分钟执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices（自动跳过队友已解题目，第一时间吃掉新放出的题与官方 Hint）。
+4. 阶段 3 · 复仇「暂缓攻坚」（Misc 待做清零后）：
+   - 加上 --deferred（.\\ccb.exe next --start --worker codex-1 --offline-only --category Misc --deferred）集中攻克暂放的 Misc 难题。
+   - 若 Misc 全部（含暂缓攻坚）彻底打穿，再自动去掉 --category Misc 改为 --offline-only --exclude-category Crypto,Web,PWN 帮忙补位其他非密码离线题！
+5. 第 5 条裁判日志（强制）：每道题在分析突破、解题成功或 defer 时，务必运行：
+   .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker codex-1 --summary "一句话结论" --content "详细推理过程与脚本逻辑"
+   并将所有解题脚本保留在各自的 workspace_path 内供赛后手写 Write-up。
+
+请立刻开始启动检查并开打 Misc！`;
+  }
+  if (kind === 'zcode') {
+    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【Web / Crypto / Reverse 专项代理（ZCode / GLM 5.4）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到这三个方向全部清零或比赛结束，绝不要做一两题就停！
+
+【你的专属分工范围（与 Codex / WorkBuddy 三路互补，零撞题）】：
+- 你专门负责 Web、Crypto（密码学）、Reverse（逆向）三个方向！
+- 为自己和每个子代理起唯一前缀：--worker zcode-scene（靶机通道）与 --worker zcode-1 / zcode-2 / zcode-3（离线通道，也可 --worker auto）。
+- 并行分工建议（若支持子代理，开 3~4 路并发）：
+  - 1 路靶机子代理（--worker zcode-scene）：专打 Web 动态靶机题：.\\ccb.exe next --start --worker zcode-scene --category Web --first-blood（若返回 scene_busy: true 先切去打 --category Crypto,Reverse --offline-only，绝不干等！）
+  - 2~3 路离线子代理（--worker zcode-1..3）：专打 Crypto & Reverse：.\\ccb.exe next --start --worker zcode-1 --offline-only --category Crypto,Reverse --first-blood
+  - 若为单代理运行，优先按 --category Crypto,Reverse --offline-only 与 --category Web 交替推进。
+- 严禁扫描比赛平台、严禁盲猜 Flag、严禁读取或打印 data/auth.json、严禁自己扫 workspaces/ 重做已解题。
+
+【全自动 8 小时四阶段作战循环】：
+1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync 与 .\\ccb.exe race notices（若 auth 未通过立即停止提醒我导入 Cookie）。
+2. 阶段 1 · 开赛抢一血（前 2 小时）：
+   - 全线带 --first-blood 优先抢 0 解题；单题限时 6~8 分钟，无清晰突破口立刻 .\\ccb.exe defer <ID> --reason "卡点与已尝试思路" 归入「暂缓攻坚」分区，秒切下一题！
+3. 阶段 2 · 中盘扫荡稳分（0 解题清完后）：
+   - 去掉 --first-blood，按 solves_count DESC 扫荡 Web / Crypto / Reverse 稳分题，单题限时 15~20 分钟。
+   - 每解出 3 题或每隔 ~20 分钟执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices（自动同步队友解出进度与官方 Hint）。
+4. 阶段 3 · 接管 Kimi 剩余题 & 复仇「暂缓攻坚」（三方向 todo 清零后）：
+   - 先运行 .\\ccb.exe workers 检查是否有其他代理（如 kimi-*）额度耗尽后停滞的题目；
+   - 优先接盘剩余全部非 Misc 待做/挂起题：.\\ccb.exe next --start --worker zcode-1 --include-paused --exclude-category Misc（接管 Kimi 没做完的 PWN / Forensics / AI / IOT 等）；
+   - 再加上 --deferred（先 .\\ccb.exe show <ID> --local 阅读 Kimi/之前留下的分析日志接着往下做，避免重复踩坑！），最后全盘扫清场上所有剩余题目。
+5. 第 5 条裁判日志（强制）：每道题在关键分析、验证与解出时，务必运行：
+   .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker <你的worker名> --summary "一句话结论" --content "详细推理过程与脚本逻辑"
+   临近 16:50 时执行 .\\ccb.exe export-log 导出完整裁判审查包。
+
+请立刻开始启动检查并开打 Web / Crypto / Reverse！`;
+  }
+  if (kind === 'kimi') {
+    return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后作为【其余全方向专项代理（WorkBuddy / Kimi）】全程自主参加【信安竞赛·长城杯（8 小时初赛）】，一直持续作战到比赛结束或全部剩余题目清零，绝不要做一两题就停！
+
+【你的专属分工范围（与 Codex / ZCode 三路互补，零撞题）】：
+- Codex 专打 Misc，ZCode 专打 Web / Crypto / Reverse；你专门负责除这四个方向之外的所有剩余方向（包括 PWN / 二进制、Forensics / 取证 / 应急响应、AI 安全、IOT、场景实操及其他所有未覆盖分类）！
+- 所有领题命令优先带上：--exclude-category Misc,Web,Crypto,Reverse
+- 为自己和每个子代理起唯一前缀：--worker kimi-1（多子代理依次 kimi-1、kimi-2、kimi-scene，或传 --worker auto），绝不与其他窗口共用 worker 名。
+- 动态靶机防冲突：如果领 PWN 等带靶机题时返回 scene_busy: true（说明 ZCode 正在占用唯一靶机），不要干等，立刻改用 --offline-only --exclude-category Misc,Web,Crypto,Reverse 先做离线题，或等靶机释放后再打！
+- 严禁扫描比赛平台、严禁盲猜 Flag、严禁读取或打印 data/auth.json、严禁自己扫 workspaces/ 重做已解题。
+
+【全自动 8 小时四阶段作战循环】：
+1. 启动检查：先运行 .\\ccb.exe auth status、.\\ccb.exe sync 与 .\\ccb.exe race notices（若 auth 未通过立即停止提醒我导入 Cookie）。
+2. 阶段 1 · 省额度快刀抢一血（前 2 小时）：
+   - 循环执行：.\\ccb.exe next --start --worker kimi-1 --exclude-category Misc,Web,Crypto,Reverse --first-blood
+   - 严格省 Token / 快刀止损：每题限时 5~6 分钟，严禁打印超大文件或无意义反复试错；一卡壳立刻先用 .\\ccb.exe log <ID> --stage note --worker kimi-1 --summary "已定位信息" --content "<把已找到的线索写清楚>"，再执行 .\\ccb.exe defer <ID> --reason "卡点简述" 切下一题——这样即使你额度用完，ZCode 接手时也能直接接着你的线索秒杀！
+3. 阶段 2 · 中盘扫荡稳分（0 解题清完后）：
+   - 去掉 --first-blood，继续循环 --exclude-category Misc,Web,Crypto,Reverse，单题限时 12~15 分钟；每解出 3 题执行一次 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices。
+   - 如果感觉额度快耗尽：立刻把手里未做完的题执行 .\\ccb.exe pause <ID>（并补一条 ccb log 留下已有进展），方便 ZCode 无缝接手！
+4. 阶段 3 · 复仇与全盘补位（剩余方向 todo 清零后）：
+   - 先用 --deferred --exclude-category Misc,Web,Crypto,Reverse 复仇自己方向暂放的难题；
+   - 如果剩余方向全部清零，自动去掉 --exclude-category 转为全盘机动援军，帮 Codex / ZCode 扫清剩余题目。
+5. 第 5 条裁判日志（强制）：每道题在关键分析、验证与解出时，务必运行：
+   .\\ccb.exe log <题目ID> --stage analysis/solution/verify --worker <你的worker名> --summary "一句话结论" --content "详细推理过程与脚本逻辑"
+   临近 16:50 时执行 .\\ccb.exe export-log 导出完整裁判审查包。
+
+请立刻开始启动检查并开打剩余全部方向！`;
+  }
+  return `请你进入目录 ${dir} ，先阅读其中的 AGENTS.md，然后全程自主参加【信安竞赛·长城杯（8 小时初赛）】，从现在一直持续作战到全部可解题扫清或比赛结束，不要只做一两题就停！
+
+【多 Agent 共存防撞铁律】：
+1. 为你自己（及每个子代理）起唯一前缀 --worker（如 agy-1 / cursor-1 或 --worker auto），严禁与其他窗口共用 worker 名！
+2. 所有领题只能通过 .\\ccb.exe next --start 原子领取，严禁扫描平台、严禁盲猜 Flag、严禁打印 data/auth.json。
+
+【全自动 8 小时四阶段作战循环】：
+- 启动检查：.\\ccb.exe auth status → .\\ccb.exe sync → .\\ccb.exe race notices。
+- 阶段 1（抢一血）：带 --first-blood（离线加 --offline-only），前 2 小时单题 6~8 分钟无突破立刻 .\\ccb.exe defer <ID> --reason "卡点" 切下一题！
+- 阶段 2（稳分扫荡）：去掉 --first-blood，每题 15~20 分钟，每解 3 题执行 .\\ccb.exe sync --solved-only 与 .\\ccb.exe race notices。
+- 阶段 3（复仇暂缓攻坚）：todo 清零后加 --deferred 集中复仇。
+- 第 5 条裁判日志：每题分析与解出后务必 .\\ccb.exe log <ID> --stage analysis/solution/verify --content "..."；16:50 执行 .\\ccb.exe export-log。
 
 请立刻开始执行启动检查并直接开打！`;
-  try { await navigator.clipboard.writeText(prompt); showToast('已复制【一镜到底·多Agent通用】作战提示词！'); }
-  catch { window.prompt('复制以下提示词：', prompt); }
+}
+
+function selectPromptTab(kind) {
+  activePromptTab = kind;
+  document.querySelectorAll('#promptTabs .filter-pill').forEach(b => b.classList.toggle('active', b.dataset.pt === kind));
+  document.getElementById('promptPreview').value = buildPromptText(kind);
+}
+
+function togglePromptCard(forceOpen = false) {
+  const c = document.getElementById('promptCard');
+  const opening = forceOpen || c.style.display !== 'block';
+  c.style.display = opening ? 'block' : 'none';
+  if (opening) {
+    selectPromptTab(activePromptTab);
+    c.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+}
+
+async function copyActivePrompt() {
+  const txt = document.getElementById('promptPreview').value || buildPromptText(activePromptTab);
+  try {
+    await navigator.clipboard.writeText(txt);
+    const names = { codex: '① Codex (Misc)', zcode: '② ZCode (Web/Crypto/Rev)', kimi: '③ WorkBuddy (Kimi)', general: '④ 通用全方向' };
+    showToast(`已复制【${names[activePromptTab] || activePromptTab}】作战提示词！`);
+  } catch {
+    window.prompt('复制以下提示词：', txt);
+  }
 }
 
 async function refreshAll() {
