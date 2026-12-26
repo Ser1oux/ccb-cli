@@ -693,6 +693,22 @@ def env_stop_cmd(
         svc.close()
 
 
+@env_app.command("extend")
+def env_extend_cmd(
+    challenge_id: Optional[str] = typer.Argument(None, help="可选：题目 ID 或前缀（默认延长当前活跃靶机）"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """延长当前活跃动态靶机的存活时间。"""
+    svc = _get_service()
+    try:
+        res = svc.env_extend(challenge_id)
+        _emit("env extend", res, human=human, human_render=lambda _: console.print("[green]已发送动态靶机延时请求并刷新状态。[/green]"))
+    except Exception as exc:
+        _handle_error("env extend", exc, human)
+    finally:
+        svc.close()
+
+
 # ---- submit ----
 
 
@@ -774,6 +790,53 @@ def export_log_cmd(
         )
     except Exception as exc:
         _handle_error("export-log", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("export-writeup")
+def export_writeup_cmd(
+    race_id: Optional[str] = typer.Option(None, "--race", help="指定赛项 ID（默认当前活跃赛项；传 all 导出全部）"),
+    human: bool = typer.Option(False, "--human", "-H", help="人类可读输出"),
+) -> None:
+    """一键汇总所有已解题的题干、Flag、推理日志与解题脚本，生成赛后 Write-up Markdown 初稿。"""
+    svc = _get_service()
+    try:
+        res = svc.export_writeup(race_id=race_id)
+        _emit(
+            "export-writeup",
+            res,
+            human=human,
+            human_render=lambda d: console.print(
+                f"[green]Write-up 初稿已生成[/green]（{d['solved_count']} 题 · 内嵌 {d['embedded_scripts']} 份脚本）:\n"
+                f"  {d['writeup_path']}"
+            ),
+        )
+    except Exception as exc:
+        _handle_error("export-writeup", exc, human)
+    finally:
+        svc.close()
+
+
+@app.command("doctor")
+def doctor_cmd(human: bool = typer.Option(False, "--human", "-H", help="人类可读输出")) -> None:
+    """赛前 1 秒一键体检：检验登录态与 JWT 剩余时间、官方赛项接口、多机 Hub 与本机 CTF Python 解题库。"""
+    svc = _get_service()
+    try:
+        res = svc.doctor()
+
+        def _render(d: dict[str, Any]) -> None:
+            auth = d["auth"]
+            py = d["local_python"]
+            console.print(f"[bold]认证状态:[/bold] {'[green]有效[/green]' if auth.get('authenticated') else '[red]未认证[/red]'} ({auth.get('username') or '-'}) · Token 剩余: {auth.get('token_remaining_human') or '未知'}")
+            console.print(f"[bold]赛项发现:[/bold] {'[green]正常[/green]' if d['races'].get('ok') else '[red]失败[/red]'} · 当前赛项: {d['races'].get('active_race_id') or '-'}")
+            console.print(f"[bold]本机 Python:[/bold] {py.get('version') or '未检测到'} ({py.get('installed_count')}/{py.get('total_checked')} 常用 CTF 库已就绪)" + (f" · 缺失: {', '.join(py.get('missing') or [])}" if py.get('missing') else ""))
+            for r in d.get("recommendations") or []:
+                console.print(f"  -> {r}")
+
+        _emit("doctor", res, ok=True, human=human, human_render=_render)
+    except Exception as exc:
+        _handle_error("doctor", exc, human)
     finally:
         svc.close()
 

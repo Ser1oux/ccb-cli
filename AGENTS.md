@@ -12,7 +12,7 @@
      ```powershell
      .\ccb.exe log <题目ID> --stage analysis --worker <worker名> --summary "一句话摘要" --content "详细分析步骤与验证过程"
      ```
-   - 比赛结束前执行 `.\ccb.exe export-log`（或在面板点 **「📝 导出推理日志」**）即可一键导出 `exports/reasoning_log_*.md` 与 `.jsonl` 供上传存档。
+   - 比赛结束前执行 `.\ccb.exe export-log`（导出 `exports/reasoning_log_*.md` 与 `.jsonl`）和 `.\ccb.exe export-writeup`（自动汇总所有已解题干、Flag、推理日志与解题脚本生成赛后 Write-up 初稿）。
 3. **保留手写 Write-up 素材（第 4 条）**：所有脚本、中间输出保留在各自 `workspace_path` 内，赛后由参赛队员据此手动编写规范 Write-up。
 4. **温和访问严禁扫描平台（第 7 条）**：`ccb.exe` 内置跨进程请求锁与温和限流；严禁对平台接口做扫描或盲猜 Flag 刷接口。
 
@@ -34,8 +34,9 @@
 
 ## 标准赛前准备与赛中流程
 
-1. **检查登录态、选择赛项并同步题单（主代理启动前执行）**：
+1. **赛前 1 秒一键体检与同步题单（主代理启动前执行）**：
    ```powershell
+   .\ccb.exe doctor --human
    .\ccb.exe auth status
    .\ccb.exe race list --human
    .\ccb.exe race use <目标赛项race_id>
@@ -58,7 +59,7 @@
 
 3. **每个子代理单题闭环**：
    - 在返回的 `workspace_path` 内独立分析题目，关键节点用 `.\ccb.exe log <ID> --stage ... --content "..."` 记录推理日志；
-   - 动态靶机：`.\ccb.exe env status` / `.\ccb.exe env start <ID> --worker <w> --wait 120` / `.\ccb.exe env stop`；
+   - 动态靶机：`.\ccb.exe env status` / `.\ccb.exe env start <ID> --worker <w> --wait 120` / `.\ccb.exe env extend`（续期延时）/ `.\ccb.exe env stop`；
    - 验证 Flag 后提交：`.\ccb.exe submit <ID> "<flag>"`（正确自动停表、回收靶机并记入推理日志；重复错 Flag 本地拦截不消耗次数；错满 5 次自动跳过）；
    - **区分两种暂放/放弃**：
      - 题目能做但过于繁杂/耗时 → `.\ccb.exe defer <ID> --reason "繁杂点"`（归入「暂缓攻坚」分区，后期可用 `.\ccb.exe next --start --deferred` 集中复仇）；

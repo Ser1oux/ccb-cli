@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel
 
 from ..ccb_client import CcbError
@@ -39,6 +39,10 @@ class UseRaceRequest(BaseModel):
 
 class DeferRequest(BaseModel):
     reason: str = ""
+
+
+class SubmitFlagRequest(BaseModel):
+    flag: str
 
 
 class SyncRequest(BaseModel):
@@ -129,6 +133,32 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             html_path.read_text(encoding="utf-8"),
             headers={"Cache-Control": "no-store, no-cache, must-revalidate"},
         )
+
+    @app.get("/static/{asset_path:path}")
+    def serve_static(asset_path: str) -> FileResponse:
+        root = STATIC_DIR.resolve()
+        target = (root / asset_path).resolve()
+        try:
+            target.relative_to(root)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="Not found") from exc
+        if not target.is_file() or target.name == "index.html":
+            raise HTTPException(status_code=404, detail="Not found")
+        suffix = target.suffix.lower()
+        media_types = {
+            ".woff2": "font/woff2",
+            ".webp": "image/webp",
+            ".css": "text/css; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+        }
+        headers = (
+            {"Cache-Control": "public, max-age=31536000, immutable"}
+            if suffix in (".woff2", ".webp")
+            else {"Cache-Control": "public, max-age=3600"}
+        )
+        return FileResponse(target, media_type=media_types.get(suffix), headers=headers)
 
     @app.get("/api/overview")
     def api_overview(race_id: str | None = Query(None)) -> dict[str, Any]:
@@ -295,6 +325,26 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
         finally:
             svc.close()
 
+    @app.post("/api/actions/env/extend")
+    def api_extend_env() -> dict[str, Any]:
+        svc = get_svc()
+        try:
+            return svc.env_extend()
+        except CcbError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            svc.close()
+
+    @app.post("/api/actions/submit/{challenge_id}")
+    def api_submit_flag(challenge_id: str, req: SubmitFlagRequest) -> dict[str, Any]:
+        svc = get_svc()
+        try:
+            return svc.submit_flag(challenge_id, req.flag)
+        except CcbError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            svc.close()
+
     @app.post("/api/actions/export-log")
     def api_export_log() -> dict[str, Any]:
         svc = get_svc()
@@ -302,6 +352,24 @@ def create_app(config: AppConfig | None = None) -> FastAPI:
             return svc.export_reasoning_logs()
         except CcbError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            svc.close()
+
+    @app.post("/api/actions/export-writeup")
+    def api_export_writeup() -> dict[str, Any]:
+        svc = get_svc()
+        try:
+            return svc.export_writeup()
+        except CcbError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        finally:
+            svc.close()
+
+    @app.get("/api/doctor")
+    def api_doctor() -> dict[str, Any]:
+        svc = get_svc()
+        try:
+            return svc.doctor()
         finally:
             svc.close()
 

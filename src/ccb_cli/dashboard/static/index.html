@@ -3,483 +3,977 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>信安竞赛·长城杯 AI 协同控制台</title>
+<meta name="color-scheme" content="dark" />
+<title>信安竞赛·长城杯 AI 协同控制台 · Ser1oux Nova</title>
+<link rel="stylesheet" href="/static/fonts.css" />
 <style>
+  /* ==========================================================================
+     Ser1oux Nova · Nocturnal Liquid Glass Design System
+     Adopted from ser1oux.cloud (Manrope + DM Mono + Acid Lime + Liquid Glass)
+     ========================================================================== */
   :root {
-    --bg: #070b14;
-    --bg-solid: #0b1120;
-    --bg-elev: rgba(15, 23, 42, 0.78);
-    --bg-card: rgba(15, 23, 42, 0.68);
-    --border: rgba(148, 163, 184, 0.14);
-    --border-strong: rgba(148, 163, 184, 0.26);
-    --text: #f1f5f9;
-    --text-2: #cbd5e1;
-    --muted: #94a3b8;
-    --accent: #38bdf8;
-    --accent-2: #6366f1;
-    --green: #10b981;
-    --yellow: #f59e0b;
-    --yellow-soft: rgba(245, 158, 11, 0.16);
-    --red: #f43f5e;
-    --red-soft: rgba(244, 63, 94, 0.16);
-    --purple: #c084fc;
-    --cyan: #22d3ee;
-    --shadow: 0 12px 32px -12px rgba(2, 6, 23, 0.75);
-    --radius: 16px;
+    --nv-ink: #f4f3ef;
+    --nv-ink-2: rgba(244, 243, 239, 0.78);
+    --nv-ink-3: rgba(244, 243, 239, 0.56);
+    --nv-ink-4: rgba(244, 243, 239, 0.38);
+    --nv-acid: #d7ff65;
+    --nv-acid-hover: #e2ff8a;
+    --nv-acid-ink: #0c0e12;
+    --nv-acid-soft: rgba(215, 255, 101, 0.14);
+    --nv-acid-border: rgba(215, 255, 101, 0.44);
+    --nv-champagne: #c9b284;
+    --nv-blue: #2997ff;
+    --nv-green: #34d399;
+    --nv-warning: #ff9f0a;
+    --nv-warning-soft: rgba(255, 159, 10, 0.16);
+    --nv-danger: #ff453a;
+    --nv-danger-soft: rgba(255, 69, 58, 0.16);
+    --nv-purple: #c084fc;
+    --nv-purple-soft: rgba(192, 132, 252, 0.16);
+    --nv-cyan: #5eead4;
+
+    --nv-glass: rgba(12, 16, 24, 0.54);
+    --nv-glass-strong: rgba(14, 18, 28, 0.68);
+    --nv-glass-deep: rgba(8, 12, 20, 0.78);
+    --nv-glass-pill: rgba(18, 22, 30, 0.52);
+    --nv-card-bg: rgba(13, 17, 26, 0.62);
+    --nv-card-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 100%);
+    --nv-inset: rgba(255, 255, 255, 0.06);
+    --nv-inset-hover: rgba(255, 255, 255, 0.11);
+    --nv-border: rgba(255, 255, 255, 0.13);
+    --nv-border-top: rgba(255, 255, 255, 0.24);
+    --nv-line: rgba(255, 255, 255, 0.10);
+    --nv-shadow:
+      0 24px 56px -14px rgba(0, 0, 0, 0.52),
+      inset 0 1px rgba(255, 255, 255, 0.16);
+    --nv-shadow-pill:
+      inset 0 1px rgba(255, 255, 255, 0.40),
+      inset 0 14px 24px -16px rgba(255, 255, 255, 0.26),
+      inset 0 -1px rgba(255, 255, 255, 0.06),
+      inset 0 -14px 26px -18px rgba(0, 0, 0, 0.55),
+      0 16px 44px rgba(0, 0, 0, 0.36);
+    --nv-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+    /* Semantic aliases used in inline styles & JS */
+    --text: var(--nv-ink);
+    --text-2: var(--nv-ink-2);
+    --muted: var(--nv-ink-3);
+    --accent: var(--nv-acid);
+    --green: var(--nv-green);
+    --yellow: var(--nv-warning);
+    --yellow-soft: var(--nv-warning-soft);
+    --red: var(--nv-danger);
+    --red-soft: var(--nv-danger-soft);
+    --purple: var(--nv-purple);
+    --cyan: var(--nv-cyan);
+    --bg-solid: rgba(12, 16, 24, 0.94);
+    --border: var(--nv-border);
+    --border-strong: rgba(255, 255, 255, 0.22);
+    --radius: 20px;
+
+    --font-sans: 'Manrope', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+    --font-mono: 'DM Mono', ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   }
+
   body.light {
-    --bg: #f1f5f9;
-    --bg-solid: #ffffff;
-    --bg-elev: rgba(255, 255, 255, 0.88);
-    --bg-card: rgba(255, 255, 255, 0.92);
-    --border: rgba(15, 23, 42, 0.09);
+    color-scheme: light;
+    --nv-ink: #111824;
+    --nv-ink-2: rgba(17, 24, 36, 0.78);
+    --nv-ink-3: rgba(17, 24, 36, 0.56);
+    --nv-ink-4: rgba(17, 24, 36, 0.40);
+    --nv-acid: #4d7c0f;
+    --nv-acid-hover: #3f6212;
+    --nv-acid-ink: #f7fee7;
+    --nv-acid-soft: rgba(77, 124, 15, 0.12);
+    --nv-acid-border: rgba(77, 124, 15, 0.36);
+    --nv-blue: #0284c7;
+    --nv-green: #059669;
+    --nv-warning: #d97706;
+    --nv-warning-soft: rgba(217, 119, 6, 0.14);
+    --nv-danger: #dc2626;
+    --nv-danger-soft: rgba(220, 38, 38, 0.12);
+    --nv-purple: #7c3aed;
+    --nv-purple-soft: rgba(124, 58, 237, 0.14);
+    --nv-cyan: #0d9488;
+
+    --nv-glass: rgba(255, 255, 255, 0.68);
+    --nv-glass-strong: rgba(255, 255, 255, 0.80);
+    --nv-glass-deep: rgba(248, 250, 252, 0.92);
+    --nv-glass-pill: rgba(255, 255, 255, 0.74);
+    --nv-card-bg: rgba(255, 255, 255, 0.78);
+    --nv-card-sheen: linear-gradient(155deg, rgba(255, 255, 255, 0.65) 0%, rgba(240, 245, 252, 0.25) 100%);
+    --nv-inset: rgba(15, 23, 42, 0.05);
+    --nv-inset-hover: rgba(15, 23, 42, 0.09);
+    --nv-border: rgba(15, 23, 42, 0.10);
+    --nv-border-top: rgba(255, 255, 255, 0.85);
+    --nv-line: rgba(15, 23, 42, 0.08);
+    --nv-shadow:
+      0 18px 44px -14px rgba(15, 23, 42, 0.16),
+      inset 0 1px rgba(255, 255, 255, 0.85);
+    --nv-shadow-pill:
+      inset 0 1px rgba(255, 255, 255, 0.95),
+      inset 0 -1px rgba(15, 23, 42, 0.06),
+      0 14px 36px rgba(15, 23, 42, 0.14);
+    --bg-solid: rgba(255, 255, 255, 0.95);
     --border-strong: rgba(15, 23, 42, 0.16);
-    --text: #0f172a;
-    --text-2: #334155;
-    --muted: #64748b;
-    --accent: #0284c7;
-    --accent-2: #4f46e5;
-    --green: #059669;
-    --yellow: #d97706;
-    --yellow-soft: rgba(245, 158, 11, 0.14);
-    --red: #e11d48;
-    --red-soft: rgba(244, 63, 94, 0.12);
-    --purple: #7e22ce;
-    --cyan: #0891b2;
-    --shadow: 0 10px 28px -14px rgba(15, 23, 42, 0.16);
+    --text: var(--nv-ink);
+    --text-2: var(--nv-ink-2);
+    --muted: var(--nv-ink-3);
+    --accent: var(--nv-acid);
+    --green: var(--nv-green);
+    --yellow: var(--nv-warning);
+    --yellow-soft: var(--nv-warning-soft);
+    --red: var(--nv-danger);
+    --red-soft: var(--nv-danger-soft);
+    --purple: var(--nv-purple);
+    --cyan: var(--nv-cyan);
+    --border: var(--nv-border);
   }
-  * { box-sizing: border-box; }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html {
+    background: #111824;
+    scroll-behavior: smooth;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  }
+  html::-webkit-scrollbar, body::-webkit-scrollbar { width: 8px; height: 8px; }
+  html::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: transparent; }
+  html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.20);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  html::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.36);
+    background-clip: content-box;
+  }
+
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    background: var(--bg);
-    background-image:
-      radial-gradient(ellipse 80% 50% at 15% -10%, rgba(56, 189, 248, 0.14), transparent 60%),
-      radial-gradient(ellipse 70% 45% at 88% 0%, rgba(168, 85, 247, 0.12), transparent 60%);
-    background-attachment: fixed;
-    color: var(--text);
-    line-height: 1.5;
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    font-size: 14.5px;
+    line-height: 1.55;
+    color: var(--nv-ink);
+    background: #111824;
+    overflow-x: clip;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    font-synthesis: none;
   }
-  a { color: var(--accent); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+  body.light { background: #e8eef5; }
+
+  /* Full-bleed atmospheric Misty Nordic Lake wallpaper (zero viewport blur -> 120Hz smooth) */
+  .bg-image {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 48%;
+    z-index: 0;
+    pointer-events: none;
+    transform: translateZ(0);
+    backface-visibility: hidden;
+  }
+  .bg-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    transform: translateZ(0);
+    background:
+      linear-gradient(180deg, rgba(6, 10, 16, 0.38) 0%, rgba(6, 10, 16, 0.34) 42%, rgba(6, 10, 16, 0.62) 100%);
+  }
+  body.light .bg-overlay {
+    background:
+      linear-gradient(180deg, rgba(240, 245, 251, 0.72) 0%, rgba(238, 243, 250, 0.80) 48%, rgba(232, 238, 246, 0.88) 100%);
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    opacity: 0.045;
+    pointer-events: none;
+    transform: translateZ(0);
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.95' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.4'/%3E%3C/svg%3E");
+  }
+
+  .app-shell {
+    position: relative;
+    z-index: 5;
+  }
+
+  a { color: var(--nv-acid); text-decoration: none; transition: opacity 0.18s var(--nv-ease); }
+  a:hover { opacity: 0.88; text-decoration: underline; text-underline-offset: 3px; }
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--nv-inset);
+    border: 1px solid var(--nv-line);
+    color: var(--nv-ink);
+  }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   .num { font-variant-numeric: tabular-nums; }
 
+  /* ---------- FLOATING LIQUID GLASS CAPSULE TOPBAR ---------- */
+  .topbar-wrap {
+    position: sticky;
+    top: 14px;
+    z-index: 60;
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 14px 22px 0;
+  }
   .topbar {
-    position: sticky; top: 0; z-index: 40;
-    backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
-    background: rgba(7, 11, 20, 0.78);
-    border-bottom: 1px solid var(--border);
+    position: relative;
+    isolation: isolate;
+    background: var(--nv-glass-pill);
+    backdrop-filter: blur(26px) saturate(1.9) brightness(1.12);
+    -webkit-backdrop-filter: blur(26px) saturate(1.9) brightness(1.12);
+    border: 1px solid rgba(255, 255, 255, 0.17);
+    border-radius: 26px;
+    box-shadow: var(--nv-shadow-pill);
+    padding: 10px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    animation: nvFadeDown 0.42s var(--nv-ease) backwards;
   }
-  body.light .topbar { background: rgba(248, 250, 252, 0.84); }
-  .topbar-inner {
-    max-width: 1460px; margin: 0 auto; padding: 12px 24px;
-    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  body.light .topbar {
+    border-color: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(24px) saturate(1.6);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
   }
-  .brand { display: flex; align-items: center; gap: 12px; }
+
+  @keyframes nvFadeDown {
+    from { opacity: 0; transform: translate3d(0, -10px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+  }
+  @keyframes nvFadeUp {
+    from { opacity: 0; transform: translate3d(0, 12px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
+  }
+
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .brand-logo {
-    width: 38px; height: 38px; border-radius: 11px;
-    background: linear-gradient(135deg, #2563eb, #8b5cf6);
+    position: relative;
+    width: 38px; height: 38px; border-radius: 13px;
+    background: rgba(215, 255, 101, 0.13);
+    border: 1px solid var(--nv-acid-border);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.30), 0 8px 20px -6px rgba(215, 255, 101, 0.25);
     display: flex; align-items: center; justify-content: center;
-    font-weight: 800; font-size: 14px; color: #fff; letter-spacing: -0.5px;
-    box-shadow: 0 6px 20px -4px rgba(99, 102, 241, 0.55);
+    font-family: var(--font-mono);
+    font-weight: 500; font-size: 13px; color: var(--nv-acid); letter-spacing: 0.02em;
+    flex-shrink: 0;
   }
-  .brand-title { font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
-  .brand-sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  body.light .brand-logo {
+    background: var(--nv-acid);
+    color: var(--nv-acid-ink);
+    border-color: transparent;
+  }
+  .brand-title {
+    font-size: 15.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    color: var(--nv-ink);
+  }
+  .brand-sub {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--nv-ink-3);
+    margin-top: 1px;
+    letter-spacing: 0.01em;
+  }
   .live-dot {
-    display: inline-flex; align-items: center; gap: 5px;
-    font-size: 11px; font-weight: 600; color: var(--green);
-    background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.3);
-    padding: 2px 8px; border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: var(--font-mono);
+    font-size: 10.5px; font-weight: 500; color: var(--nv-acid);
+    background: var(--nv-acid-soft);
+    border: 1px solid var(--nv-acid-border);
+    padding: 2px 9px; border-radius: 999px;
+    letter-spacing: 0.02em;
   }
   .live-dot::before {
-    content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--green);
-    animation: pulse 2s infinite;
+    content: ""; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--nv-acid);
+    box-shadow: 0 0 8px rgba(215, 255, 101, 0.8);
+    animation: pulse 2.2s infinite;
   }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
-  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .countdown-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 10.5px; font-weight: 500; color: var(--nv-ink-2);
+    background: var(--nv-inset);
+    border: 1px solid var(--nv-border);
+    padding: 2px 9px; border-radius: 999px;
+    letter-spacing: 0.02em;
+  }
+  .countdown-pill.live { color: var(--nv-acid); background: var(--nv-acid-soft); border-color: var(--nv-acid-border); }
+  .countdown-pill.urgent { color: #fbbf24; background: var(--nv-warning-soft); border-color: rgba(255, 159, 10, 0.45); animation: pulse 1.8s infinite; }
+  .token-warn { animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.38; transform: scale(0.88); } }
 
+  .toolbar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+
+  /* ---------- LIQUID GLASS CONTROLS ---------- */
   button, select, input, textarea {
-    font: inherit; color: var(--text);
-    background: rgba(15, 23, 42, 0.55);
-    border: 1px solid var(--border-strong);
-    border-radius: 10px; padding: 7px 12px; outline: none;
-    transition: all 0.16s ease;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    color: var(--nv-ink);
+    background: rgba(8, 12, 20, 0.50);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 12px;
+    padding: 7px 12px;
+    outline: none;
+    transition: background 0.2s var(--nv-ease), border-color 0.2s var(--nv-ease), color 0.2s var(--nv-ease), transform 0.22s var(--nv-ease), box-shadow 0.2s var(--nv-ease);
   }
-  body.light button, body.light select, body.light input, body.light textarea { background: #fff; }
-  input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16); }
-  button { cursor: pointer; font-weight: 500; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
-  button:hover { border-color: var(--accent); transform: translateY(-1px); }
-  button:disabled { opacity: 0.48; cursor: not-allowed; transform: none; }
-  button.primary { background: linear-gradient(135deg, #2563eb, #4f46e5); border-color: transparent; color: #fff; }
-  button.emerald { background: linear-gradient(135deg, #059669, #10b981); border-color: transparent; color: #fff; }
-  button.violet { background: linear-gradient(135deg, #7c3aed, #a855f7); border-color: transparent; color: #fff; }
-  button.danger { background: linear-gradient(135deg, #be123c, #e11d48); border-color: transparent; color: #fff; }
-  button.ghost { background: transparent; border-color: transparent; color: var(--text-2); }
-  button.ghost:hover { background: rgba(148, 163, 184, 0.12); transform: none; }
-  button.sm { padding: 4px 10px; font-size: 12px; border-radius: 8px; }
+  body.light button, body.light select, body.light input, body.light textarea {
+    background: rgba(255, 255, 255, 0.78);
+    border-color: rgba(15, 23, 42, 0.13);
+  }
+  select option { background: #121722; color: #f4f3ef; }
+  body.light select option { background: #ffffff; color: #111824; }
+  input::placeholder, textarea::placeholder { color: var(--nv-ink-4); }
+  input:focus, select:focus, textarea:focus {
+    background: rgba(10, 14, 24, 0.74);
+    border-color: var(--nv-acid-border);
+    box-shadow: 0 0 0 3px rgba(215, 255, 101, 0.14);
+  }
+  body.light input:focus, body.light select:focus, body.light textarea:focus {
+    background: #ffffff;
+    box-shadow: 0 0 0 3px rgba(77, 124, 15, 0.14);
+  }
+
+  button {
+    cursor: pointer;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 7px 14px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.18);
+    letter-spacing: 0.01em;
+  }
+  body.light button {
+    background: rgba(255, 255, 255, 0.76);
+    border-color: rgba(15, 23, 42, 0.12);
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.9);
+  }
+  button:hover {
+    background: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.30);
+    transform: translateY(-1px);
+  }
+  body.light button:hover {
+    background: #ffffff;
+    border-color: var(--nv-acid-border);
+  }
+  button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
+  button:focus-visible, a:focus-visible { outline: 2px solid var(--nv-acid); outline-offset: 2px; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+
+  /* Signature Ser1oux Acid Lime Solid Pill */
+  button.primary, body.light button.primary {
+    background: var(--nv-acid);
+    border-color: transparent;
+    color: var(--nv-acid-ink);
+    font-weight: 700;
+    box-shadow: 0 10px 24px -8px rgba(215, 255, 101, 0.48), inset 0 1px rgba(255, 255, 255, 0.55);
+  }
+  body.light button.primary {
+    box-shadow: 0 8px 20px -6px rgba(77, 124, 15, 0.38), inset 0 1px rgba(255, 255, 255, 0.25);
+  }
+  button.primary:hover, body.light button.primary:hover {
+    background: var(--nv-acid-hover);
+    border-color: transparent;
+    color: var(--nv-acid-ink);
+  }
+  /* Acid-Glass Secondary CTA (Prompt Viewer) */
+  button.emerald, body.light button.emerald {
+    background: var(--nv-acid-soft);
+    border-color: var(--nv-acid-border);
+    color: var(--nv-acid);
+    box-shadow: inset 0 1px rgba(215, 255, 101, 0.25);
+  }
+  button.emerald:hover {
+    background: rgba(215, 255, 101, 0.22);
+    border-color: var(--nv-acid);
+    color: var(--nv-acid);
+  }
+  body.light button.emerald:hover { background: rgba(77, 124, 15, 0.18); border-color: var(--nv-acid); color: var(--nv-acid); }
+
+  button.violet {
+    background: rgba(192, 132, 252, 0.15);
+    border-color: rgba(192, 132, 252, 0.38);
+    color: #e9d5ff;
+  }
+  body.light button.violet { color: #6d28d9; background: rgba(124, 58, 237, 0.12); border-color: rgba(124, 58, 237, 0.34); }
+  button.violet:hover { background: rgba(192, 132, 252, 0.24); border-color: rgba(192, 132, 252, 0.60); }
+  body.light button.violet:hover { background: rgba(124, 58, 237, 0.20); border-color: rgba(124, 58, 237, 0.52); }
+
+  button.danger {
+    background: rgba(255, 69, 58, 0.18);
+    border-color: rgba(255, 69, 58, 0.46);
+    color: #ffd0cd;
+  }
+  body.light button.danger { color: #b91c1c; background: rgba(220, 38, 38, 0.12); border-color: rgba(220, 38, 38, 0.36); }
+  button.danger:hover { background: rgba(255, 69, 58, 0.28); border-color: rgba(255, 69, 58, 0.72); }
+  body.light button.danger:hover { background: rgba(220, 38, 38, 0.20); border-color: rgba(220, 38, 38, 0.55); }
+
+  button.ghost, body.light button.ghost {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    color: var(--nv-ink-2);
+  }
+  button.ghost:hover, body.light button.ghost:hover {
+    background: var(--nv-inset-hover);
+    border-color: transparent;
+    color: var(--nv-ink);
+    transform: none;
+  }
+  button.sm { padding: 5px 12px; font-size: 12px; }
+
   .account-btn {
-    background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.35);
-    border-radius: 999px; padding: 5px 12px 5px 6px;
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.20);
+    padding: 4px 13px 4px 5px;
   }
   .account-avatar {
     width: 24px; height: 24px; border-radius: 50%;
-    background: linear-gradient(135deg, #0ea5e9, #10b981);
-    color: #fff; font-size: 12px; font-weight: 700;
+    background: var(--nv-acid);
+    color: var(--nv-acid-ink);
+    font-family: var(--font-mono);
+    font-size: 11.5px; font-weight: 700;
     display: inline-flex; align-items: center; justify-content: center;
   }
 
-  .wrap { max-width: 1460px; margin: 0 auto; padding: 20px 24px 48px; }
-  .card {
-    background: var(--bg-card); backdrop-filter: blur(14px);
-    border: 1px solid var(--border); border-radius: var(--radius);
-    padding: 18px 20px; margin-bottom: 18px; box-shadow: var(--shadow);
+  /* ---------- MAIN CONTAINER & LIQUID GLASS CARDS ---------- */
+  .wrap {
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 18px 22px 54px;
   }
-  .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
-  .card-head h2 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .card {
+    background: var(--nv-card-bg);
+    background-image: var(--nv-card-sheen);
+    backdrop-filter: blur(22px) saturate(1.55);
+    -webkit-backdrop-filter: blur(22px) saturate(1.55);
+    border: 1px solid var(--nv-border);
+    border-top-color: var(--nv-border-top);
+    border-radius: var(--radius);
+    padding: 18px 22px;
+    margin-bottom: 18px;
+    box-shadow: var(--nv-shadow);
+    animation: nvFadeUp 0.46s var(--nv-ease) backwards;
+  }
+  .card-head {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 14px;
+  }
+  .card-head h2 {
+    margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -0.01em;
+    display: flex; align-items: center; gap: 8px; color: var(--nv-ink);
+  }
 
   .notice-bar {
-    display: none; padding: 11px 16px; border-radius: 12px; margin-bottom: 16px;
-    background: rgba(245, 158, 11, 0.12); border: 1px solid rgba(245, 158, 11, 0.35);
-    font-size: 13px; color: var(--text);
+    display: none; padding: 12px 18px; border-radius: 16px; margin-bottom: 16px;
+    background: rgba(255, 159, 10, 0.14);
+    backdrop-filter: blur(18px) saturate(1.6);
+    -webkit-backdrop-filter: blur(18px) saturate(1.6);
+    border: 1px solid rgba(255, 159, 10, 0.38);
+    font-size: 13px; color: var(--nv-ink);
+    box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.4);
   }
   .notice-bar.show { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
-  .hero-grid { display: grid; grid-template-columns: 350px 1fr; gap: 16px; margin-bottom: 18px; }
-  @media (max-width: 1100px) { .hero-grid { grid-template-columns: 1fr; } }
-  .donut-card {
-    display: flex; align-items: center; gap: 20px; margin-bottom: 0;
-    background: linear-gradient(145deg, rgba(15, 23, 42, 0.85), rgba(30, 41, 59, 0.55));
-  }
-  body.light .donut-card { background: linear-gradient(145deg, #ffffff, #f0f9ff); }
-  .donut-wrap { position: relative; width: 120px; height: 120px; flex-shrink: 0; }
-  .donut-wrap svg { transform: rotate(-90deg); width: 120px; height: 120px; }
-  .donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-  .donut-pct { font-size: 22px; font-weight: 800; line-height: 1.1; }
-  .donut-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
-  .donut-stats { flex: 1; min-width: 0; }
-  .donut-big { font-size: 26px; font-weight: 800; }
-  .legend-list { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
-  .legend-row { display: flex; align-items: center; justify-content: space-between; color: var(--text-2); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  /* ---------- HERO BENTO GRID ---------- */
+  .hero-grid { display: grid; grid-template-columns: 365px 1fr; gap: 16px; margin-bottom: 18px; }
+  @media (max-width: 1120px) { .hero-grid { grid-template-columns: 1fr; } }
 
-  .kpi-bento { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
-  @media (max-width: 820px) { .kpi-bento { grid-template-columns: repeat(2, 1fr); } }
-  .kpi {
-    background: var(--bg-elev); backdrop-filter: blur(12px);
-    border: 1px solid var(--border); border-radius: var(--radius);
-    padding: 15px 17px; box-shadow: var(--shadow);
-    display: flex; flex-direction: column; justify-content: space-between;
-    position: relative; overflow: hidden; transition: all 0.15s ease;
+  .donut-card {
+    display: flex; align-items: center; gap: 22px; margin-bottom: 0;
+    background: rgba(14, 18, 28, 0.66);
+    background-image: var(--nv-card-sheen);
   }
-  .kpi::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: var(--kpi-accent, transparent); opacity: 0.8; }
+  body.light .donut-card {
+    background: rgba(255, 255, 255, 0.84);
+    background-image: linear-gradient(150deg, rgba(255, 255, 255, 0.72) 0%, rgba(238, 247, 232, 0.35) 100%);
+  }
+  .donut-wrap { position: relative; width: 122px; height: 122px; flex-shrink: 0; }
+  .donut-wrap svg { transform: rotate(-90deg); width: 122px; height: 122px; }
+  .donut-track { stroke: rgba(255, 255, 255, 0.11); }
+  body.light .donut-track { stroke: rgba(15, 23, 42, 0.10); }
+  .donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .donut-pct { font-size: 23px; font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; color: var(--nv-ink); }
+  .donut-lbl { font-size: 10.5px; color: var(--nv-ink-3); margin-top: 3px; letter-spacing: 0.02em; }
+  .donut-stats { flex: 1; min-width: 0; }
+  .donut-big { font-size: 28px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; margin-top: 2px; }
+  .legend-list { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+  .legend-row { display: flex; align-items: center; justify-content: space-between; color: var(--nv-ink-2); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 7px; }
+
+  .kpi-bento { display: grid; grid-template-columns: repeat(4, 1fr); gap: 13px; }
+  @media (max-width: 860px) { .kpi-bento { grid-template-columns: repeat(2, 1fr); } }
+  .kpi {
+    background: var(--nv-card-bg);
+    background-image: var(--nv-card-sheen);
+    backdrop-filter: blur(22px) saturate(1.55);
+    -webkit-backdrop-filter: blur(22px) saturate(1.55);
+    border: 1px solid var(--nv-border);
+    border-top-color: var(--nv-border-top);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    box-shadow: var(--nv-shadow);
+    display: flex; flex-direction: column; justify-content: space-between;
+    position: relative;
+    animation: nvFadeUp 0.46s var(--nv-ease) backwards;
+    transition: transform 0.24s var(--nv-ease), border-color 0.22s var(--nv-ease);
+  }
+  .kpi::after {
+    content: ""; position: absolute; top: 0; left: 18px; right: 18px; height: 2px;
+    border-radius: 999px;
+    background: var(--kpi-accent, transparent); opacity: 0.85;
+  }
   .kpi.clickable { cursor: pointer; }
   .kpi.clickable:hover { border-color: rgba(192, 132, 252, 0.55); transform: translateY(-2px); }
-  .kpi .k-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted); font-weight: 500; }
-  .kpi .k-val { font-size: 25px; font-weight: 800; margin: 8px 0 4px; }
-  .kpi .k-sub { font-size: 12px; color: var(--muted); }
+  .kpi .k-top { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--nv-ink-3); font-weight: 600; }
+  .kpi .k-val { font-size: 27px; font-weight: 800; letter-spacing: -0.03em; margin: 10px 0 4px; line-height: 1.1; }
+  .kpi .k-sub { font-size: 11.5px; color: var(--nv-ink-3); }
 
+  /* ---------- LIVE DECKS ---------- */
   .live-bar, .two-col { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; margin-bottom: 18px; }
   .two-col { grid-template-columns: 1fr 1fr; }
   @media (max-width: 1024px) { .live-bar, .two-col { grid-template-columns: 1fr; } }
   .deck-card { margin-bottom: 0; display: flex; flex-direction: column; justify-content: space-between; }
-  .deck-card.active-border { border-color: rgba(245, 158, 11, 0.5); }
-  .deck-card.scene-border { border-color: rgba(34, 211, 238, 0.5); }
+  .deck-card.active-border { border-color: rgba(255, 159, 10, 0.48); }
+  .deck-card.scene-border { border-color: rgba(94, 234, 212, 0.48); }
   .active-list { display: flex; flex-direction: column; gap: 8px; }
   .active-row {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(245, 158, 11, 0.25);
-    border-radius: 12px; padding: 10px 12px;
+    background: rgba(8, 12, 20, 0.56);
+    border: 1px solid rgba(255, 159, 10, 0.30);
+    border-radius: 14px; padding: 10px 14px;
   }
-  body.light .active-row { background: rgba(254, 243, 199, 0.45); }
+  body.light .active-row { background: rgba(254, 243, 199, 0.52); }
   .worker-badge {
-    display: inline-flex; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 700;
-    background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); margin-right: 5px;
+    display: inline-flex; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500;
+    background: var(--nv-acid-soft); color: var(--nv-acid); border: 1px solid var(--nv-acid-border);
+    margin-right: 6px;
   }
-  body.light .worker-badge { color: #0369a1; }
-  .timer-pill-sm { font-size: 13px; font-weight: 700; color: var(--yellow); background: var(--yellow-soft); padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
-  .scene-pill { font-size: 13px; font-weight: 700; color: var(--cyan); background: rgba(34, 211, 238, 0.14); padding: 4px 10px; border-radius: 999px; }
+  .timer-pill-sm {
+    font-size: 12.5px; font-weight: 600; color: var(--nv-warning);
+    background: var(--nv-warning-soft); border: 1px solid rgba(255, 159, 10, 0.32);
+    padding: 4px 11px; border-radius: 999px; white-space: nowrap;
+  }
+  .scene-pill {
+    font-size: 12.5px; font-weight: 600; color: var(--nv-cyan);
+    background: rgba(94, 234, 212, 0.14); border: 1px solid rgba(94, 234, 212, 0.32);
+    padding: 4px 11px; border-radius: 999px;
+  }
   .empty-deck {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 12px 14px; border-radius: 12px; background: rgba(148, 163, 184, 0.06);
-    border: 1px dashed var(--border-strong); color: var(--muted); font-size: 13px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 13px 16px; border-radius: 14px;
+    background: var(--nv-inset);
+    border: 1px dashed rgba(255, 255, 255, 0.16);
+    color: var(--nv-ink-3); font-size: 13px;
   }
+  body.light .empty-deck { border-color: rgba(15, 23, 42, 0.16); }
 
-  .cat-item { padding: 10px 12px; border-radius: 12px; cursor: pointer; margin-bottom: 6px; background: rgba(148, 163, 184, 0.04); border: 1px solid transparent; }
-  .cat-item:hover { background: rgba(56, 189, 248, 0.08); border-color: rgba(56, 189, 248, 0.25); }
-  .cat-top { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
-  .bar-bg { height: 7px; background: rgba(148, 163, 184, 0.16); border-radius: 999px; overflow: hidden; display: flex; }
-  .bar-cli { height: 100%; background: linear-gradient(90deg, #10b981, #34d399); }
-  .bar-hist { height: 100%; background: linear-gradient(90deg, #38bdf8, #818cf8); }
-  .cat-sub { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+  /* ---------- CATEGORY GRID ---------- */
+  .cat-item {
+    padding: 12px 14px; border-radius: 15px; cursor: pointer;
+    background: var(--nv-inset);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    transition: background 0.2s var(--nv-ease), border-color 0.2s var(--nv-ease), transform 0.2s var(--nv-ease);
+  }
+  .cat-item:hover {
+    background: var(--nv-inset-hover);
+    border-color: var(--nv-acid-border);
+    transform: translateY(-1px);
+  }
+  .cat-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; font-size: 13px; }
+  .bar-bg { height: 6px; background: rgba(255, 255, 255, 0.11); border-radius: 999px; overflow: hidden; display: flex; }
+  body.light .bar-bg { background: rgba(15, 23, 42, 0.10); }
+  .bar-cli { height: 100%; background: var(--nv-acid); }
+  .bar-hist { height: 100%; background: var(--nv-blue); }
+  .cat-sub { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--nv-ink-3); margin-top: 6px; }
 
-  .cat-pill { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 700; background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
-  .pill-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-  .filter-pill { padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: rgba(148, 163, 184, 0.09); color: var(--text-2); border: 1px solid transparent; cursor: pointer; }
-  .filter-pill.active { background: rgba(56, 189, 248, 0.18); color: var(--accent); border-color: rgba(56, 189, 248, 0.45); }
-  .filter-pill.pill-deferred.active { background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border-color: rgba(168, 85, 247, 0.55); }
+  .cat-pill {
+    display: inline-block; padding: 2px 9px; border-radius: 999px;
+    font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+    background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.14);
+    color: var(--nv-ink);
+  }
+  body.light .cat-pill { background: rgba(15, 23, 42, 0.06); border-color: rgba(15, 23, 42, 0.10); }
 
+  /* ---------- FILTER PILLS & PROMPT TABS ---------- */
+  .pill-bar { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 14px; }
+  .filter-pill {
+    padding: 5px 13px; border-radius: 999px; font-size: 12.5px; font-weight: 600;
+    background: var(--nv-inset); color: var(--nv-ink-2);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    box-shadow: none;
+    cursor: pointer;
+  }
+  .filter-pill:hover {
+    background: var(--nv-inset-hover); color: var(--nv-ink);
+    border-color: rgba(255, 255, 255, 0.22); transform: none;
+  }
+  .filter-pill.active, body.light .filter-pill.active {
+    background: var(--nv-acid-soft); color: var(--nv-acid);
+    border-color: var(--nv-acid-border);
+  }
+  .filter-pill.pill-deferred.active, body.light .filter-pill.pill-deferred.active {
+    background: var(--nv-purple-soft); color: #e9d5ff;
+    border-color: rgba(192, 132, 252, 0.55);
+  }
+  body.light .filter-pill.pill-deferred.active { color: #6d28d9; }
+
+  /* ---------- TABLE & SCROLLERS ---------- */
   .scroll-box { max-height: 360px; overflow-y: auto; padding-right: 4px; }
   table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
-  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-  th { color: var(--muted); font-weight: 600; font-size: 11.5px; position: sticky; top: 0; background: var(--bg-solid); z-index: 2; white-space: nowrap; }
-  tbody tr:hover td { background: rgba(56, 189, 248, 0.06); }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--nv-line); }
+  th {
+    font-family: var(--font-mono);
+    color: var(--nv-ink-3); font-weight: 500; font-size: 11px;
+    text-transform: uppercase; letter-spacing: 0.04em;
+    position: sticky; top: 0;
+    background: rgba(12, 16, 24, 0.90);
+    backdrop-filter: blur(12px);
+    z-index: 2; white-space: nowrap;
+  }
+  body.light th { background: rgba(248, 250, 252, 0.94); }
+  tbody tr { transition: background 0.15s ease; }
+  tbody tr:hover td { background: rgba(215, 255, 101, 0.05); }
+  body.light tbody tr:hover td { background: rgba(77, 124, 15, 0.06); }
 
-  .badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  /* ---------- STATUS BADGES ---------- */
+  .badge {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap;
+  }
   .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-  .b-todo { background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
-  .b-in_progress { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
-  .b-paused { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
-  .b-deferred { background: rgba(168, 85, 247, 0.22); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35); }
-  .b-solved-cli { background: rgba(16, 185, 129, 0.18); color: #34d399; }
-  .b-solved-history { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
-  .b-skipped { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
-  .b-given_up { background: rgba(251, 113, 133, 0.14); color: #fda4af; }
+  .b-todo { background: rgba(255, 255, 255, 0.09); color: var(--nv-ink-3); }
+  .b-in_progress { background: var(--nv-warning-soft); color: #fbbf24; }
+  .b-paused { background: rgba(41, 151, 255, 0.16); color: #7dd3fc; }
+  .b-deferred { background: var(--nv-purple-soft); color: #e9d5ff; border: 1px solid rgba(192, 132, 252, 0.36); }
+  .b-solved-cli { background: var(--nv-acid-soft); color: var(--nv-acid); border: 1px solid var(--nv-acid-border); }
+  .b-solved-history { background: rgba(41, 151, 255, 0.16); color: #7dd3fc; }
+  .b-skipped { background: var(--nv-danger-soft); color: #ff8a80; }
+  .b-given_up { background: rgba(255, 69, 58, 0.12); color: #fca5a5; }
+  body.light .b-paused, body.light .b-solved-history { color: #0369a1; }
+  body.light .b-deferred { color: #6d28d9; }
+  body.light .b-skipped, body.light .b-given_up { color: #b91c1c; }
+  body.light .b-in_progress { color: #b45309; }
 
-  .event-item { display: flex; align-items: flex-start; gap: 10px; padding: 8px 6px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
-  .event-tag { font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; white-space: nowrap; text-transform: uppercase; background: rgba(148, 163, 184, 0.16); color: var(--text-2); }
-  .et-submit_ok, .et-flag { background: rgba(16, 185, 129, 0.18); color: #34d399; }
-  .et-defer { background: rgba(168, 85, 247, 0.22); color: #d8b4fe; }
-  .et-analysis, .et-recon, .et-solution { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
-  .et-auto_skip, .et-submit_wrong { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
+  /* ---------- EVENTS & REASONING LOGS ---------- */
+  .event-item { display: flex; align-items: flex-start; gap: 10px; padding: 9px 6px; border-bottom: 1px solid var(--nv-line); font-size: 12.5px; }
+  .event-tag {
+    font-family: var(--font-mono); font-size: 10px; font-weight: 500;
+    padding: 2px 8px; border-radius: 999px; white-space: nowrap; text-transform: uppercase;
+    background: var(--nv-inset); color: var(--nv-ink-2); border: 1px solid var(--nv-line);
+  }
+  .et-submit_ok, .et-flag { background: var(--nv-acid-soft); color: var(--nv-acid); border-color: var(--nv-acid-border); }
+  .et-defer { background: var(--nv-purple-soft); color: #e9d5ff; border-color: rgba(192, 132, 252, 0.35); }
+  .et-analysis, .et-recon, .et-solution { background: rgba(41, 151, 255, 0.16); color: #7dd3fc; border-color: rgba(41, 151, 255, 0.32); }
+  .et-auto_skip, .et-submit_wrong { background: var(--nv-danger-soft); color: #ff8a80; border-color: rgba(255, 69, 58, 0.35); }
 
-  .modal-backdrop { position: fixed; inset: 0; background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 90; padding: 16px; }
+  /* ---------- MODAL & TOAST ---------- */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(6, 10, 16, 0.66);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    display: none; align-items: center; justify-content: center; z-index: 90; padding: 18px;
+  }
   .modal-backdrop.open { display: flex; }
-  .modal { background: var(--bg-solid); border: 1px solid var(--border-strong); border-radius: 18px; max-width: 780px; width: 100%; max-height: 86vh; overflow-y: auto; padding: 22px 24px; }
-  .modal pre { background: rgba(2, 6, 23, 0.65); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; color: var(--text-2); }
-  body.light .modal pre { background: #f8fafc; }
-  .toast { position: fixed; right: 22px; bottom: 22px; background: var(--bg-solid); border: 1px solid rgba(56, 189, 248, 0.55); color: var(--text); padding: 11px 16px; border-radius: 12px; font-size: 13px; display: none; z-index: 100; }
-  .toast.show { display: block; }
+  .modal {
+    background: rgba(14, 18, 28, 0.90);
+    backdrop-filter: blur(28px) saturate(1.8);
+    -webkit-backdrop-filter: blur(28px) saturate(1.8);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-top-color: rgba(255, 255, 255, 0.30);
+    border-radius: 22px; max-width: 800px; width: 100%; max-height: 86vh; overflow-y: auto;
+    padding: 24px 26px;
+    box-shadow: 0 32px 72px rgba(0, 0, 0, 0.62), inset 0 1px rgba(255, 255, 255, 0.18);
+  }
+  body.light .modal { background: rgba(255, 255, 255, 0.94); border-color: rgba(15, 23, 42, 0.12); }
+  .modal pre {
+    background: rgba(6, 10, 16, 0.68); border: 1px solid var(--nv-line);
+    border-radius: 12px; padding: 13px 15px; white-space: pre-wrap; word-break: break-word;
+    font-family: var(--font-mono); font-size: 12.5px; color: var(--nv-ink-2);
+  }
+  body.light .modal pre { background: #f1f5f9; }
+
+  .toast {
+    position: fixed; right: 24px; bottom: 24px;
+    background: rgba(18, 22, 32, 0.90);
+    backdrop-filter: blur(22px) saturate(1.7);
+    -webkit-backdrop-filter: blur(22px) saturate(1.7);
+    border: 1px solid var(--nv-acid-border);
+    color: var(--nv-ink);
+    padding: 11px 18px; border-radius: 999px; font-size: 13px; font-weight: 500;
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.46), inset 0 1px rgba(255, 255, 255, 0.22);
+    display: none; z-index: 100;
+  }
+  body.light .toast { background: rgba(255, 255, 255, 0.94); color: var(--nv-ink); }
+  .toast.show { display: block; animation: nvFadeUp 0.24s var(--nv-ease) both; }
 </style>
 </head>
 <body>
 
-<header class="topbar">
-  <div class="topbar-inner">
-    <div class="brand">
-      <div class="brand-logo">GW</div>
-      <div>
-        <div class="brand-title">
-          信安竞赛·长城杯 AI 协同控制台
-          <span class="live-dot">第5条合规日志</span>
-        </div>
-        <div class="brand-sub" id="subInfo">正在加载长城杯赛项与状态...</div>
-      </div>
-    </div>
+<img class="bg-image" src="/static/BG.webp" alt="" />
+<div class="bg-overlay"></div>
 
-    <div class="toolbar">
-      <select id="raceSelect" onchange="switchRace()" title="切换当前赛项" style="max-width:210px;"></select>
-      <button class="sm" onclick="syncRaces()" title="从官网刷新赛项列表">刷新赛项</button>
-      <button id="btnHub" class="sm" onclick="toggleHubCard()" title="局域网多电脑多Agent防撞题联机">🌐 多机协同</button>
-      <button id="btnAuth" class="account-btn" onclick="toggleAuthCard()">导入会话凭据</button>
-      <button class="emerald" onclick="togglePromptCard()">✨ 作战提示词</button>
-      <button class="violet" onclick="exportLogs()">📝 导出推理日志</button>
-      <button class="primary" onclick="syncChallenges()">⚡ 同步题单</button>
-      <button class="ghost" onclick="refreshAll()" title="立即刷新">↻</button>
-      <button class="ghost" id="btnTheme" onclick="toggleTheme()" title="切换明暗主题">☀️</button>
-      <label style="font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px;cursor:pointer;">
-        <input type="checkbox" id="autoRefresh" checked style="padding:0;" /> 5s
-      </label>
-    </div>
-  </div>
-</header>
-
-<div class="wrap">
-  <!-- Agent Prompts Card (3 Specialized + 1 General) -->
-  <div class="card" id="promptCard" style="display:none;border-color:rgba(16,185,129,0.5);">
-    <div class="card-head" style="margin-bottom:10px;">
-      <h2>✨ 一镜到底 8 小时作战提示词（三路专攻 · 零撞题）</h2>
-      <div style="display:flex;gap:8px;">
-        <button class="emerald sm" onclick="copyActivePrompt()">📋 一键复制当前提示词</button>
-        <button class="sm ghost" onclick="document.getElementById('promptCard').style.display='none'">收起</button>
-      </div>
-    </div>
-    <div class="pill-bar" id="promptTabs" style="margin-bottom:10px;">
-      <button class="filter-pill active" data-pt="codex" onclick="selectPromptTab('codex')">① Codex (Astra 6.3 · Misc)</button>
-      <button class="filter-pill" data-pt="zcode" onclick="selectPromptTab('zcode')">② ZCode (GLM 5.4 · Web/Crypto/Rev + 接盘)</button>
-      <button class="filter-pill" data-pt="kimi" onclick="selectPromptTab('kimi')">③ WorkBuddy (Kimi · 其余方向/省额度)</button>
-      <button class="filter-pill" data-pt="general" onclick="selectPromptTab('general')">④ 通用全方向</button>
-    </div>
-    <textarea id="promptPreview" rows="13" readonly style="width:100%;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.55;resize:vertical;"></textarea>
-  </div>
-
-  <!-- LAN Multi-PC Team Hub Card -->
-  <div class="card" id="hubCard" style="display:none;border-color:rgba(16,185,129,0.45);">
-    <div class="card-head" style="margin-bottom:10px;">
-      <h2>🌐 局域网多机多 Agent 零撞题协同（队长主机 Hub）</h2>
-      <button class="sm ghost" onclick="document.getElementById('hubCard').style.display='none'">收起</button>
-    </div>
-    <div id="hubStatusLine" style="font-size:13px;color:var(--text-2);margin-bottom:10px;"></div>
-    <div style="font-size:12.5px;color:var(--muted);margin-bottom:8px;">
-      <strong>用法（3 台电脑 × 多 Agent 绝不撞题，且各机仍使用队员本人账号，符合第 1 条）：</strong><br/>
-      1. 队长机双击 <code>启动队长主机面板(局域网多机).bat</code>（或在终端运行 <code>.\CcbPanel.exe --lan</code>），如弹窗放行 Windows 局域网防火墙；<br/>
-      2. 其他队员电脑先导入<strong>该队员本人</strong>的浏览器 Cookie，再运行下方一键入队命令，即可和队长机共享全局防撞题队列、共享靶机锁、自动合并第 5 条推理日志！
-    </div>
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-      <input type="text" id="hubJoinCmd" readonly style="flex:1;min-width:340px;font-family:monospace;font-size:12.5px;" />
-      <button class="emerald sm" onclick="copyHubJoinCmd()">复制队员入队命令</button>
-    </div>
-  </div>
-
-  <!-- Compliance Auth Card -->
-  <div class="card" id="authCard" style="display:none;border-color:rgba(56,189,248,0.45);">
-    <div class="card-head" style="margin-bottom:10px;">
-      <h2>🔐 导入 ccb.xctf.org.cn 浏览器会话凭据（合规免碰验证码/承诺书）</h2>
-      <div style="display:flex;gap:8px;">
-        <button class="sm" onclick="checkAuthStatus()">校验登录态</button>
-        <button class="sm danger" onclick="logoutLocal()">清除凭据</button>
-        <button class="sm ghost" onclick="hideAuthCard()">收起</button>
-      </div>
-    </div>
-    <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">
-      按赛事第 6 条要求：请先在浏览器中由选手本人登录 <a href="https://ccb.xctf.org.cn/login?redirect=/competitions-hall/competitions/security-detail/01a278fc5cd07622984f80cce9060fd5" target="_blank">ccb.xctf.org.cn ↗</a>、完成图形验证并独立确认《参赛承诺书》，然后按 <code>F12 → Console</code> 输入 <code>copy(document.cookie)</code> 回车，粘贴到下方即可（也可直接粘贴 <code>cr_jwttoken</code>）：
-    </div>
-    <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;">
-      <textarea id="credInput" rows="2" placeholder="Ctrl+V 粘贴 document.cookie 或 cr_jwttoken..." style="flex:1;min-width:300px;font-family:monospace;font-size:12.5px;"></textarea>
-      <button class="primary" onclick="importCred()">保存并校验</button>
-    </div>
-    <div id="authMsg" style="font-size:12.5px;margin-top:8px;min-height:18px;color:var(--muted);"></div>
-  </div>
-
-  <!-- Official Notice Banner -->
-  <div class="notice-bar" id="noticeBar">
-    <div><strong>📢 赛事公告：</strong><span id="noticeText"></span></div>
-    <button class="sm" onclick="syncNotices()">刷新公告</button>
-  </div>
-
-  <!-- Hero Grid -->
-  <div class="hero-grid">
-    <div class="card donut-card">
-      <div class="donut-wrap">
-        <svg viewBox="0 0 120 120">
-          <circle cx="60" cy="60" r="49" fill="none" stroke="rgba(148,163,184,0.14)" stroke-width="11"></circle>
-          <circle id="ringHist" cx="60" cy="60" r="49" fill="none" stroke="#38bdf8" stroke-width="11" stroke-dasharray="307.88" stroke-dashoffset="307.88" stroke-linecap="round"></circle>
-          <circle id="ringCli" cx="60" cy="60" r="49" fill="none" stroke="#10b981" stroke-width="11" stroke-dasharray="307.88" stroke-dashoffset="307.88" stroke-linecap="round"></circle>
-        </svg>
-        <div class="donut-center">
-          <div class="donut-pct num" id="kRate">0%</div>
-          <div class="donut-lbl">赛项完成率</div>
-        </div>
-      </div>
-      <div class="donut-stats">
-        <div style="font-size:12px;color:var(--muted);font-weight:600;" id="activeRaceTitle">当前赛项进度</div>
-        <div class="donut-big num"><span id="kSolved">0</span> <span style="font-size:14px;color:var(--muted);">/ <span id="kTotal">0</span></span></div>
-        <div class="legend-list">
-          <div class="legend-row"><span><i class="dot" style="background:#10b981;"></i>AI / CLI 解出</span><strong class="mono" id="kSolvedCli">0</strong></div>
-          <div class="legend-row"><span><i class="dot" style="background:#38bdf8;"></i>平台已解</span><strong class="mono" id="kSolvedHist">0</strong></div>
-          <div class="legend-row"><span><i class="dot" style="background:#a855f7;"></i>推理日志存档</span><strong class="mono" id="kLogsCount">0 条</strong></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="kpi-bento">
-      <div class="kpi" style="--kpi-accent: linear-gradient(90deg, #f59e0b, #fbbf24);">
-        <div class="k-top"><span>并行运行中</span><span>⚡</span></div>
-        <div class="k-val num" style="color:var(--yellow);" id="kActive">0</div>
-        <div class="k-sub" id="kPausedSub">挂起 0 题</div>
-      </div>
-      <div class="kpi" style="--kpi-accent: linear-gradient(90deg, #38bdf8, #10b981);">
-        <div class="k-top"><span>当前得分 / 总耗时</span><span>🏆</span></div>
-        <div class="k-val mono" style="font-size:21px;color:var(--accent);" id="kScore">0</div>
-        <div class="k-sub" id="kTimeSub">总耗时 0s · 均耗时 N/A</div>
-      </div>
-      <div class="kpi clickable" onclick="jumpToDeferred()" style="--kpi-accent: linear-gradient(90deg, #8b5cf6, #c084fc);">
-        <div class="k-top"><span>暂缓攻坚（可复仇）</span><span>🧩</span></div>
-        <div class="k-val num" style="color:var(--purple);" id="kDeferred">0</div>
-        <div class="k-sub">能做但繁杂 · 点击筛选</div>
-      </div>
-      <div class="kpi" style="--kpi-accent: linear-gradient(90deg, #f43f5e, #fb7185);">
-        <div class="k-top"><span>跳过 / 不可解放弃</span><span>⏭</span></div>
-        <div class="k-val num" style="color:var(--red);" id="kSkipGiveup">0</div>
-        <div class="k-sub" id="kSkipSub">自动跳过 0 · 放弃 0</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Live Multi-Worker + Active Scene Deck -->
-  <div class="live-bar">
-    <div class="card deck-card" id="currentChalCard">
-      <div class="card-head" style="margin-bottom:10px;">
-        <h2 id="curChalHeader">🔥 当前并行作业台（0 题）</h2>
-        <span style="font-size:12px;color:var(--muted);">多子代理独立计时</span>
-      </div>
-      <div id="curChalList" class="active-list"></div>
-    </div>
-
-    <div class="card deck-card" id="activeSceneCard">
-      <div class="card-head" style="margin-bottom:10px;">
-        <h2>🐳 当前活跃动态靶机</h2>
-        <span class="scene-pill mono" id="sceneCountdown" style="display:none;">--:--</span>
-      </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex:1;">
+<div class="app-shell">
+  <div class="topbar-wrap">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">GW</div>
         <div style="min-width:0;">
-          <div style="font-size:15px;font-weight:700;" id="sceneTitle">当前无运行中靶机</div>
-          <div class="mono" id="sceneTarget" style="font-size:12.5px;color:var(--muted);margin-top:4px;word-break:break-all;">开启 Web / PWN 靶机后自动展示访问地址、端口与凭据</div>
+          <div class="brand-title">
+            信安竞赛·长城杯 AI 协同控制台
+            <span class="live-dot">第5条合规日志</span>
+            <span class="countdown-pill mono" id="contestCountdown" title="正式初赛 8 小时赛程倒计时">⏱ 加载中...</span>
+          </div>
+          <div class="brand-sub" id="subInfo">正在加载长城杯赛项与状态...</div>
         </div>
-        <button class="sm danger" id="btnStopScene" style="display:none;flex-shrink:0;" onclick="stopScene()">销毁靶机</button>
       </div>
-    </div>
+
+      <div class="toolbar">
+        <select id="raceSelect" onchange="switchRace()" title="切换当前赛项" style="max-width:210px;border-radius:999px;padding-left:14px;padding-right:14px;"></select>
+        <button class="sm" onclick="syncRaces()" title="从官网刷新赛项列表">刷新赛项</button>
+        <button id="btnHub" class="sm" onclick="toggleHubCard()" title="局域网多电脑多Agent防撞题联机">🌐 多机协同</button>
+        <button id="btnAuth" class="account-btn" onclick="toggleAuthCard()">导入会话凭据</button>
+        <button class="emerald" onclick="togglePromptCard()">✨ 作战提示词</button>
+        <button class="violet" onclick="exportLogs()">📝 导出推理日志</button>
+        <button class="primary" onclick="syncChallenges()">⚡ 同步题单</button>
+        <button class="ghost" onclick="refreshAll()" title="立即刷新">↻</button>
+        <button class="ghost" id="btnTheme" onclick="toggleTheme()" title="切换明暗主题">☀️</button>
+        <label class="mono" style="font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px;cursor:pointer;padding:0 4px;">
+          <input type="checkbox" id="autoRefresh" checked style="padding:0;accent-color:var(--nv-acid);" /> 5s
+        </label>
+      </div>
+    </header>
   </div>
 
-  <!-- Category Breakdown -->
-  <div class="card">
-    <div class="card-head">
-      <h2>📊 按方向进度</h2>
-      <span style="font-size:12px;color:var(--muted);">点击方向快速筛选下方题单</span>
+  <div class="wrap">
+    <!-- Agent Prompts Card (3 Specialized + 1 General) -->
+    <div class="card" id="promptCard" style="display:none;border-color:var(--nv-acid-border);">
+      <div class="card-head" style="margin-bottom:12px;">
+        <h2>✨ 一镜到底 8 小时作战提示词（三路专攻 · 零撞题）</h2>
+        <div style="display:flex;gap:8px;">
+          <button class="primary sm" onclick="copyActivePrompt()">📋 一键复制当前提示词</button>
+          <button class="sm ghost" onclick="document.getElementById('promptCard').style.display='none'">收起</button>
+        </div>
+      </div>
+      <div class="pill-bar" id="promptTabs" style="margin-bottom:12px;">
+        <button class="filter-pill active" data-pt="codex" onclick="selectPromptTab('codex')">① Codex (Astra 6.3 · Misc)</button>
+        <button class="filter-pill" data-pt="zcode" onclick="selectPromptTab('zcode')">② ZCode (GLM 5.4 · Web/Crypto/Rev + 接盘)</button>
+        <button class="filter-pill" data-pt="kimi" onclick="selectPromptTab('kimi')">③ WorkBuddy (Kimi · 其余方向/省额度)</button>
+        <button class="filter-pill" data-pt="general" onclick="selectPromptTab('general')">④ 通用全方向</button>
+      </div>
+      <textarea id="promptPreview" rows="13" readonly style="width:100%;font-family:var(--font-mono);font-size:12.5px;line-height:1.6;resize:vertical;"></textarea>
     </div>
-    <div id="catList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;"></div>
-  </div>
 
-  <!-- Challenge Table -->
-  <div class="card">
-    <div class="card-head">
-      <h2>📚 赛项题目明细</h2>
+    <!-- LAN Multi-PC Team Hub Card -->
+    <div class="card" id="hubCard" style="display:none;border-color:var(--nv-acid-border);">
+      <div class="card-head" style="margin-bottom:10px;">
+        <h2>🌐 局域网多机多 Agent 零撞题协同（队长主机 Hub）</h2>
+        <button class="sm ghost" onclick="document.getElementById('hubCard').style.display='none'">收起</button>
+      </div>
+      <div id="hubStatusLine" style="font-size:13px;color:var(--text-2);margin-bottom:10px;"></div>
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">
+        <strong>用法（3 台电脑 × 多 Agent 绝不撞题，且各机仍使用队员本人账号，符合第 1 条）：</strong><br/>
+        1. 队长机双击 <code>启动队长主机面板(局域网多机).bat</code>（或在终端运行 <code>.\CcbPanel.exe --lan</code>），如弹窗放行 Windows 局域网防火墙；<br/>
+        2. 其他队员电脑先导入<strong>该队员本人</strong>的浏览器 Cookie，再运行下方一键入队命令，即可和队长机共享全局防撞题队列、共享靶机锁、自动合并第 5 条推理日志！
+      </div>
       <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-        <input type="text" id="fCategory" placeholder="按方向筛选..." onchange="resetPageAndLoad()" style="width:140px;" />
-        <input type="text" id="fSearch" placeholder="搜索题名或 ID..." onkeydown="if(event.key==='Enter')resetPageAndLoad()" style="width:185px;" />
-        <button class="primary sm" onclick="resetPageAndLoad()">筛选</button>
-        <button class="sm ghost" onclick="clearFilters()">重置</button>
+        <input type="text" id="hubJoinCmd" readonly style="flex:1;min-width:340px;font-family:var(--font-mono);font-size:12.5px;" />
+        <button class="primary sm" onclick="copyHubJoinCmd()">复制队员入队命令</button>
       </div>
     </div>
 
-    <div class="pill-bar" id="statusPills">
-      <button class="filter-pill active" data-st="" onclick="setStatusFilter('')">全部</button>
-      <button class="filter-pill" data-st="in_progress" onclick="setStatusFilter('in_progress')">正在做</button>
-      <button class="filter-pill" data-st="solved" onclick="setStatusFilter('solved')">已完成</button>
-      <button class="filter-pill" data-st="todo" onclick="setStatusFilter('todo')">待做</button>
-      <button class="filter-pill" data-st="paused" onclick="setStatusFilter('paused')">挂起</button>
-      <button class="filter-pill pill-deferred" data-st="deferred" id="pillDeferred" onclick="setStatusFilter('deferred')">🧩 暂缓攻坚 (0)</button>
-      <button class="filter-pill" data-st="skipped" onclick="setStatusFilter('skipped')">已跳过</button>
-      <button class="filter-pill" data-st="given_up" onclick="setStatusFilter('given_up')">不可解放弃</button>
+    <!-- Compliance Auth Card -->
+    <div class="card" id="authCard" style="display:none;border-color:rgba(41,151,255,0.45);">
+      <div class="card-head" style="margin-bottom:10px;">
+        <h2>🔐 导入 ccb.xctf.org.cn 浏览器会话凭据（合规免碰验证码/承诺书）</h2>
+        <div style="display:flex;gap:8px;">
+          <button class="sm" onclick="checkAuthStatus()">校验登录态</button>
+          <button class="sm danger" onclick="logoutLocal()">清除凭据</button>
+          <button class="sm ghost" onclick="hideAuthCard()">收起</button>
+        </div>
+      </div>
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">
+        按赛事第 6 条要求：请先在浏览器中由选手本人登录 <a href="https://ccb.xctf.org.cn/login?redirect=/competitions-hall/competitions/security-detail/01a278fc5cd07622984f80cce9060fd5" target="_blank">ccb.xctf.org.cn ↗</a>、完成图形验证并独立确认《参赛承诺书》，然后按 <code>F12 → Console</code> 输入 <code>copy(document.cookie)</code> 回车，粘贴到下方即可（也可直接粘贴 <code>cr_jwttoken</code>）：
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;">
+        <textarea id="credInput" rows="2" placeholder="Ctrl+V 粘贴 document.cookie 或 cr_jwttoken..." style="flex:1;min-width:300px;font-family:var(--font-mono);font-size:12.5px;"></textarea>
+        <button class="primary" onclick="importCred()">保存并校验</button>
+      </div>
+      <div id="authMsg" style="font-size:12.5px;margin-top:8px;min-height:18px;color:var(--muted);"></div>
     </div>
 
-    <div style="overflow-x:auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>ID</th><th>状态</th><th>代理</th><th>方向</th><th>分值</th><th>题目名称</th><th>靶机</th><th>错次</th><th>耗时</th><th>解出数</th><th>操作</th>
-          </tr>
-        </thead>
-        <tbody id="chalTbody"></tbody>
-      </table>
+    <!-- Official Notice Banner -->
+    <div class="notice-bar" id="noticeBar">
+      <div><strong>📢 赛事公告：</strong><span id="noticeText"></span></div>
+      <button class="sm" onclick="syncNotices()">刷新公告</button>
     </div>
-  </div>
 
-  <!-- Reasoning Logs & Events -->
-  <div class="two-col">
-    <div class="card" style="margin-bottom:0;">
+    <!-- Hero Grid -->
+    <div class="hero-grid">
+      <div class="card donut-card">
+        <div class="donut-wrap">
+          <svg viewBox="0 0 120 120">
+            <circle class="donut-track" cx="60" cy="60" r="49" fill="none" stroke-width="10"></circle>
+            <circle id="ringHist" cx="60" cy="60" r="49" fill="none" stroke="#2997ff" stroke-width="10" stroke-dasharray="307.88" stroke-dashoffset="307.88" stroke-linecap="round"></circle>
+            <circle id="ringCli" cx="60" cy="60" r="49" fill="none" stroke="var(--nv-acid)" stroke-width="10" stroke-dasharray="307.88" stroke-dashoffset="307.88" stroke-linecap="round"></circle>
+          </svg>
+          <div class="donut-center">
+            <div class="donut-pct num" id="kRate">0%</div>
+            <div class="donut-lbl">赛项完成率</div>
+          </div>
+        </div>
+        <div class="donut-stats">
+          <div style="font-size:12px;color:var(--muted);font-weight:600;" id="activeRaceTitle">当前赛项进度</div>
+          <div class="donut-big num"><span id="kSolved">0</span> <span style="font-size:14px;color:var(--muted);font-weight:600;">/ <span id="kTotal">0</span></span></div>
+          <div class="legend-list">
+            <div class="legend-row"><span><i class="dot" style="background:var(--nv-acid);"></i>AI / CLI 解出</span><strong class="mono" id="kSolvedCli">0</strong></div>
+            <div class="legend-row"><span><i class="dot" style="background:#2997ff;"></i>平台已解</span><strong class="mono" id="kSolvedHist">0</strong></div>
+            <div class="legend-row"><span><i class="dot" style="background:#c084fc;"></i>推理日志存档</span><strong class="mono" id="kLogsCount">0 条</strong></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-bento">
+        <div class="kpi" style="--kpi-accent: linear-gradient(90deg, #ff9f0a, #fbbf24);">
+          <div class="k-top"><span>并行运行中</span><span>⚡</span></div>
+          <div class="k-val num" style="color:var(--yellow);" id="kActive">0</div>
+          <div class="k-sub" id="kPausedSub">挂起 0 题</div>
+        </div>
+        <div class="kpi" style="--kpi-accent: linear-gradient(90deg, var(--nv-acid), #2997ff);">
+          <div class="k-top"><span>当前得分 / 总耗时</span><span>🏆</span></div>
+          <div class="k-val mono" style="font-size:22px;color:var(--nv-acid);" id="kScore">0</div>
+          <div class="k-sub" id="kTimeSub">总耗时 0s · 均耗时 N/A</div>
+        </div>
+        <div class="kpi clickable" onclick="jumpToDeferred()" style="--kpi-accent: linear-gradient(90deg, #a855f7, #e9d5ff);">
+          <div class="k-top"><span>暂缓攻坚（可复仇）</span><span>🧩</span></div>
+          <div class="k-val num" style="color:var(--purple);" id="kDeferred">0</div>
+          <div class="k-sub">能做但繁杂 · 点击筛选</div>
+        </div>
+        <div class="kpi" style="--kpi-accent: linear-gradient(90deg, #ff453a, #fb7185);">
+          <div class="k-top"><span>跳过 / 不可解放弃</span><span>⏭</span></div>
+          <div class="k-val num" style="color:var(--red);" id="kSkipGiveup">0</div>
+          <div class="k-sub" id="kSkipSub">自动跳过 0 · 放弃 0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live Multi-Worker + Active Scene Deck -->
+    <div class="live-bar">
+      <div class="card deck-card" id="currentChalCard">
+        <div class="card-head" style="margin-bottom:10px;">
+          <h2 id="curChalHeader">🔥 当前并行作业台（0 题）</h2>
+          <span class="mono" style="font-size:11.5px;color:var(--muted);">多子代理独立计时</span>
+        </div>
+        <div id="curChalList" class="active-list"></div>
+      </div>
+
+      <div class="card deck-card" id="activeSceneCard">
+        <div class="card-head" style="margin-bottom:10px;">
+          <h2>🐳 当前活跃动态靶机</h2>
+          <span class="scene-pill mono" id="sceneCountdown" style="display:none;">--:--</span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex:1;">
+          <div style="min-width:0;">
+            <div style="font-size:15px;font-weight:700;" id="sceneTitle">当前无运行中靶机</div>
+            <div class="mono" id="sceneTarget" style="font-size:12px;color:var(--muted);margin-top:4px;word-break:break-all;">开启 Web / PWN 靶机后自动展示访问地址、端口与凭据</div>
+          </div>
+          <div style="display:flex;gap:7px;flex-shrink:0;">
+            <button class="sm emerald" id="btnExtendScene" style="display:none;" onclick="extendScene()">延时</button>
+            <button class="sm danger" id="btnStopScene" style="display:none;" onclick="stopScene()">销毁靶机</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Category Breakdown -->
+    <div class="card">
       <div class="card-head">
-        <h2>📝 第 5 条大模型推理分析日志</h2>
-        <button class="sm violet" onclick="exportLogs()">一键导出裁判包</button>
+        <h2>📊 按方向进度</h2>
+        <span style="font-size:12px;color:var(--muted);">点击方向快速筛选下方题单</span>
       </div>
-      <div class="scroll-box" id="rlogsBox"></div>
+      <div id="catList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px;"></div>
     </div>
-    <div class="card" style="margin-bottom:0;">
+
+    <!-- Challenge Table -->
+    <div class="card">
       <div class="card-head">
-        <h2>📡 实时操作流水</h2>
+        <h2>📚 赛项题目明细</h2>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <input type="text" id="fCategory" placeholder="按方向筛选..." onchange="resetPageAndLoad()" style="width:140px;" />
+          <input type="text" id="fSearch" placeholder="搜索题名或 ID..." onkeydown="if(event.key==='Enter')resetPageAndLoad()" style="width:190px;" />
+          <button class="primary sm" onclick="resetPageAndLoad()">筛选</button>
+          <button class="sm ghost" onclick="clearFilters()">重置</button>
+        </div>
       </div>
-      <div class="scroll-box" id="eventsBox"></div>
+
+      <div class="pill-bar" id="statusPills">
+        <button class="filter-pill active" data-st="" onclick="setStatusFilter('')">全部</button>
+        <button class="filter-pill" data-st="in_progress" onclick="setStatusFilter('in_progress')">正在做</button>
+        <button class="filter-pill" data-st="solved" onclick="setStatusFilter('solved')">已完成</button>
+        <button class="filter-pill" data-st="todo" onclick="setStatusFilter('todo')">待做</button>
+        <button class="filter-pill" data-st="paused" onclick="setStatusFilter('paused')">挂起</button>
+        <button class="filter-pill pill-deferred" data-st="deferred" id="pillDeferred" onclick="setStatusFilter('deferred')">🧩 暂缓攻坚 (0)</button>
+        <button class="filter-pill" data-st="skipped" onclick="setStatusFilter('skipped')">已跳过</button>
+        <button class="filter-pill" data-st="given_up" onclick="setStatusFilter('given_up')">不可解放弃</button>
+      </div>
+
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th><th>状态</th><th>代理</th><th>方向</th><th>分值</th><th>题目名称</th><th>靶机</th><th>错次</th><th>耗时</th><th>解出数</th><th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="chalTbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Reasoning Logs & Events -->
+    <div class="two-col">
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-head">
+          <h2>📝 第 5 条大模型推理分析日志</h2>
+          <div style="display:flex;gap:7px;">
+            <button class="sm emerald" onclick="exportWriteup()">📄 导出 Write-up</button>
+            <button class="sm violet" onclick="exportLogs()">一键导出裁判包</button>
+          </div>
+        </div>
+        <div class="scroll-box" id="rlogsBox"></div>
+      </div>
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-head">
+          <h2>📡 实时操作流水</h2>
+        </div>
+        <div class="scroll-box" id="eventsBox"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -500,7 +994,8 @@
 <script>
 let overviewData = null;
 let currentStatusFilter = '';
-let liveState = { activeItems: [], fetchedAtMs: 0, sceneExpiresAt: null };
+let liveState = { activeItems: [], fetchedAtMs: 0, sceneExpiresAt: null, contestStartMs: null, contestEndMs: null, tokenExpMs: null };
+let prevTracker = { initialized: false, totalChallenges: 0, topNoticeId: null, tokenWarned: false };
 
 function applySavedTheme() {
   const t = localStorage.getItem('ccb_panel_theme');
@@ -574,14 +1069,34 @@ async function fetchOverview() {
   }
 
   const btnAuth = document.getElementById('btnAuth');
+  liveState.tokenExpMs = overviewData.auth_exp ? (overviewData.auth_exp * 1000) : null;
   if (overviewData.is_logged_in) {
     const u = overviewData.account_username || '已认证';
-    btnAuth.className = 'account-btn';
-    btnAuth.innerHTML = `<span class="account-avatar">${esc(u.slice(0,1).toUpperCase())}</span><span>${esc(u)}</span>`;
+    const remTxt = overviewData.token_remaining_human ? ` · ${overviewData.token_remaining_human}` : '';
+    if (overviewData.token_expiring_soon) {
+      btnAuth.className = 'danger token-warn';
+      btnAuth.innerHTML = `<span class="account-avatar">!</span><span>${esc(u)} 即将过期 (${esc(overviewData.token_remaining_human || '<15m')})</span>`;
+      if (!prevTracker.tokenWarned) {
+        prevTracker.tokenWarned = true;
+        showToast('⚠️ 登录 Token 剩余不足 15 分钟，请及时从浏览器重新复制 Cookie 续期！');
+      }
+    } else {
+      prevTracker.tokenWarned = false;
+      btnAuth.className = 'account-btn';
+      btnAuth.innerHTML = `<span class="account-avatar">${esc(u.slice(0,1).toUpperCase())}</span><span>${esc(u)}<span class="mono" style="opacity:0.72;font-size:11.5px;">${esc(remTxt)}</span></span>`;
+    }
   } else {
     btnAuth.className = 'danger';
     btnAuth.textContent = '🔐 导入会话凭据（未认证）';
   }
+
+  // Contest 8h Countdown Window
+  const cw = overviewData.contest_window || {};
+  if (cw.start_time && cw.end_time) {
+    liveState.contestStartMs = new Date(cw.start_time.replace(' ', 'T')).getTime();
+    liveState.contestEndMs = new Date(cw.end_time.replace(' ', 'T')).getTime();
+  }
+  updateContestCountdown();
 
   // LAN Hub Info
   const hs = overviewData.hub_server || {};
@@ -591,20 +1106,35 @@ async function fetchOverview() {
   const hubBtn = document.getElementById('btnHub');
   if (hs.lan_enabled) {
     hubBtn.textContent = `🌐 队长Hub (${primaryIp})`;
-    hubBtn.style.borderColor = 'rgba(16,185,129,0.55)';
+    hubBtn.style.borderColor = 'var(--nv-acid-border)';
+    hubBtn.style.color = 'var(--nv-acid)';
     document.getElementById('hubStatusLine').innerHTML =
-      `<span style="color:var(--green);font-weight:700;">● 已开启局域网队长主机模式 (0.0.0.0:${port})</span> · 本机局域网 IP: <code class="mono">${esc(ips.join(', ') || '未检测到')}</code>${hs.token_required ? ' · 已启用队内口令保护' : ''}`;
+      `<span style="color:var(--nv-acid);font-weight:700;">● 已开启局域网队长主机模式 (0.0.0.0:${port})</span> · 本机局域网 IP: <code class="mono">${esc(ips.join(', ') || '未检测到')}</code>${hs.token_required ? ' · 已启用队内口令保护' : ''}`;
   } else {
     hubBtn.textContent = '🌐 多机协同';
+    hubBtn.style.borderColor = '';
+    hubBtn.style.color = '';
     document.getElementById('hubStatusLine').innerHTML =
       `<span style="color:var(--yellow);font-weight:700;">● 当前为本机模式 (127.0.0.1:${port})</span> · 若需多台电脑协同防撞题，请用 <code>启动队长主机面板(局域网多机).bat</code> 启动队长机（检测局域网 IP: <code class="mono">${esc(ips.join(', ') || '127.0.0.1')}</code>）`;
   }
   const tokPart = hs.token_required ? ' --token <队内口令>' : '';
   document.getElementById('hubJoinCmd').value = `.\\ccb.exe hub join http://${primaryIp}:${port} --machine PC-2${tokPart}`;
 
-  // Notices
+  // Notices & Change Alerts
   const notices = overviewData.notices || [];
   const nb = document.getElementById('noticeBar');
+  const topNid = notices.length ? (notices[0].id || notices[0].title) : null;
+  if (prevTracker.initialized) {
+    if (topNid && topNid !== prevTracker.topNoticeId) {
+      showToast(`📢 发现新赛事公告：${notices[0].title}`);
+    }
+    if (s.total > prevTracker.totalChallenges && prevTracker.totalChallenges > 0) {
+      showToast(`🆕 赛项新增 ${s.total - prevTracker.totalChallenges} 道新题目！`);
+    }
+  }
+  prevTracker.initialized = true;
+  prevTracker.topNoticeId = topNid;
+  prevTracker.totalChallenges = s.total;
   if (notices.length) {
     nb.classList.add('show');
     document.getElementById('noticeText').textContent = `[${notices[0].title}] ${notices[0].content}`;
@@ -647,9 +1177,10 @@ async function fetchOverview() {
           <div style="font-size:14px;font-weight:600;"><span class="worker-badge mono">${esc(c.worker_id || 'default')}</span><a href="javascript:void(0)" onclick="openDetail('${esc(c.id)}')">${esc(c.short_id)} ${esc(c.title)}</a></div>
           <div style="font-size:12px;color:var(--muted);margin-top:2px;"><span class="cat-pill">${esc(c.category)}</span> ${c.score}分 · 错次 ${c.wrong_attempts}/${c.max_wrong_attempts}</div>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:7px;">
           <div class="timer-pill-sm mono" id="live-timer-${esc(c.id)}">${fmtDur(c.elapsed_sec)}</div>
           <button class="sm" onclick="pauseChal('${esc(c.id)}')">暂停</button>
+          <button class="sm" onclick="resetChal('${esc(c.id)}')" title="立即释放回待做池，供其他 Agent 无缝接盘">释放</button>
         </div>
       </div>`).join('');
   } else {
@@ -675,6 +1206,7 @@ async function fetchOverview() {
     const cd = document.getElementById('sceneCountdown');
     if (sc.expires_at) { cd.style.display = 'inline-block'; cd.textContent = fmtDur(sc.expires_at - Date.now()/1000); }
     else cd.style.display = 'none';
+    document.getElementById('btnExtendScene').style.display = 'inline-flex';
     document.getElementById('btnStopScene').style.display = 'inline-flex';
   } else {
     scCard.classList.remove('scene-border');
@@ -682,6 +1214,7 @@ async function fetchOverview() {
     document.getElementById('sceneTitle').textContent = '当前无运行中靶机';
     document.getElementById('sceneTarget').textContent = '开启 Web / PWN 靶机后自动展示访问地址、端口与凭据';
     document.getElementById('sceneCountdown').style.display = 'none';
+    document.getElementById('btnExtendScene').style.display = 'none';
     document.getElementById('btnStopScene').style.display = 'none';
   }
 
@@ -696,7 +1229,7 @@ async function fetchOverview() {
       <div class="bar-bg"><div class="bar-cli" style="width:${cPct.toFixed(1)}%"></div><div class="bar-hist" style="width:${hPct.toFixed(1)}%"></div></div>
       <div class="cat-sub"><span>暂缓 ${r.deferred} · 均耗时 ${esc(r.avg_cli_solve_human)}</span><span class="mono">${esc(r.total_time_human)}</span></div>
     </div>`;
-  }).join('') : '<div style="color:var(--muted);font-size:13px;">暂无题单数据，导入会话凭据后点击顶部「⚡ 同步题单」。</div>';
+  }).join('') : '<div style="grid-column:1 / -1;color:var(--muted);font-size:13px;">暂无题单数据，导入会话凭据后点击顶部「⚡ 同步题单」。</div>';
 }
 
 async function fetchChallenges() {
@@ -710,7 +1243,7 @@ async function fetchChallenges() {
   const data = await res.json();
   const tb = document.getElementById('chalTbody');
   if (!data.items.length) {
-    tb.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:20px;">暂无题目</td></tr>';
+    tb.innerHTML = '<tr><td colspan="11" style="text-align:center;color:var(--muted);padding:24px;">暂无题目</td></tr>';
     return;
   }
   tb.innerHTML = data.items.map(ch => `<tr>
@@ -797,7 +1330,7 @@ async function importCred() {
   const res = await fetch('/api/auth/import', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ credential }) });
   const d = await res.json();
   if (!res.ok) { msg.style.color = 'var(--red)'; msg.textContent = d.detail || '导入失败'; return; }
-  msg.style.color = d.authenticated ? 'var(--green)' : 'var(--yellow)';
+  msg.style.color = d.authenticated ? 'var(--nv-acid)' : 'var(--yellow)';
   msg.textContent = d.authenticated ? `凭据有效！用户: ${d.username || '已认证'}` : `已保存但校验未通过: ${d.message}`;
   if (d.authenticated) { document.getElementById('credInput').value = ''; showToast('会话凭据导入成功！'); await refreshAll(); setTimeout(hideAuthCard, 1200); }
 }
@@ -805,7 +1338,7 @@ async function checkAuthStatus() {
   const res = await fetch('/api/auth/status');
   const d = await res.json();
   const msg = document.getElementById('authMsg');
-  msg.style.color = d.authenticated ? 'var(--green)' : 'var(--red)';
+  msg.style.color = d.authenticated ? 'var(--nv-acid)' : 'var(--red)';
   msg.textContent = d.authenticated ? `有效 · ${d.username || '已认证'}` : `无效: ${d.message}`;
   await fetchOverview();
 }
@@ -817,7 +1350,14 @@ async function exportLogs() {
   showToast(`已导出 ${d.logs_count} 条推理日志至 exports/ 目录`);
   await fetchEvents();
 }
-async function resetChal(id) { await fetch(`/api/actions/reset/${id}`, { method: 'POST' }); showToast('已重置为待做'); await refreshAll(); }
+async function exportWriteup() {
+  const res = await fetch('/api/actions/export-writeup', { method: 'POST' });
+  const d = await res.json();
+  if (!res.ok) return showToast('导出 Write-up 失败: ' + (d.detail || res.status));
+  showToast(`已生成 Write-up 初稿（${d.solved_count} 题 · ${d.embedded_scripts} 份脚本）至 exports/`);
+  await fetchEvents();
+}
+async function resetChal(id) { await fetch(`/api/actions/reset/${id}`, { method: 'POST' }); showToast('已释放并重置为待做'); await refreshAll(); }
 async function pauseChal(id) { await fetch(`/api/actions/pause/${id}`, { method: 'POST' }); showToast('已暂停'); await refreshAll(); }
 async function deferChal(id, defR) {
   const reason = window.prompt('请输入移入「暂缓攻坚」分区的原因：', defR || '题目可解但繁杂耗时');
@@ -826,6 +1366,23 @@ async function deferChal(id, defR) {
   showToast('已移入暂缓攻坚分区'); closeModal(); await refreshAll();
 }
 async function stopScene() { await fetch('/api/actions/env/stop', { method: 'POST' }); showToast('已发送销毁靶机指令'); await refreshAll(); }
+async function extendScene() {
+  const res = await fetch('/api/actions/env/extend', { method: 'POST' });
+  const d = await res.json();
+  if (!res.ok) return showToast('延时失败: ' + (d.detail || res.status));
+  showToast('已延长动态靶机存活时间！');
+  await refreshAll();
+}
+async function manualSubmitFlag(id) {
+  const inp = document.getElementById('manualFlagInput');
+  const flag = (inp && inp.value || '').trim();
+  if (!flag) return showToast('请先输入 Flag');
+  const res = await fetch(`/api/actions/submit/${id}`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ flag }) });
+  const d = await res.json();
+  if (!res.ok) return showToast('提交失败: ' + (d.detail || res.status));
+  if (d.correct) { showToast(`🎉 Flag 正确！${d.message || ''}`); closeModal(); await refreshAll(); }
+  else { showToast(`❌ ${d.message || 'Flag 错误'}`); await openDetail(id); await refreshAll(); }
+}
 
 async function openDetail(id) {
   const res = await fetch(`/api/challenges/${id}`);
@@ -840,10 +1397,14 @@ async function openDetail(id) {
       ${statusBadge(ch)} <span class="cat-pill">${esc(ch.category)}</span>
       <span>分值: <strong>${ch.score}</strong></span>
       <span>耗时: <strong class="mono">${esc(ch.elapsed_human)}</strong></span>
-      ${ch.status !== 'solved' && ch.status !== 'deferred' ? `<button class="sm" style="margin-left:auto;border-color:rgba(168,85,247,0.5);color:#c084fc;" onclick="deferChal('${esc(ch.id)}','${esc(ch.skip_reason||'')}')">🧩 移入暂缓攻坚</button>` : ''}
+      ${ch.status !== 'solved' && ch.status !== 'deferred' ? `<button class="sm" style="margin-left:auto;border-color:rgba(192,132,252,0.5);color:#e9d5ff;" onclick="deferChal('${esc(ch.id)}','${esc(ch.skip_reason||'')}')">🧩 移入暂缓攻坚</button>` : ''}
       ${['deferred','given_up','skipped','paused'].includes(ch.status) ? `<button class="sm primary" onclick="resetChal('${esc(ch.id)}').then(closeModal)">重置为待做</button>` : ''}
     </div>
-    ${ch.skip_reason ? `<div style="padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:13px;background:${ch.status==='deferred'?'rgba(168,85,247,0.16)':'var(--red-soft)'};color:${ch.status==='deferred'?'#d8b4fe':'var(--red)'};">${ch.status==='deferred'?'暂缓攻坚原因':'原因'}: ${esc(ch.skip_reason)}</div>` : ''}
+    ${ch.status !== 'solved' ? `<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px;">
+      <input type="text" id="manualFlagInput" placeholder="手动提交 Flag（如 flag{...}）" onkeydown="if(event.key==='Enter')manualSubmitFlag('${esc(ch.id)}')" style="flex:1;font-family:var(--font-mono);font-size:12.5px;" />
+      <button class="sm primary" onclick="manualSubmitFlag('${esc(ch.id)}')">提交 Flag</button>
+    </div>` : ''}
+    ${ch.skip_reason ? `<div style="padding:8px 12px;border-radius:10px;margin-bottom:10px;font-size:13px;background:${ch.status==='deferred'?'var(--nv-purple-soft)':'var(--red-soft)'};color:${ch.status==='deferred'?'#e9d5ff':'var(--red)'};">${ch.status==='deferred'?'暂缓攻坚原因':'原因'}: ${esc(ch.skip_reason)}</div>` : ''}
     ${ch.workspace_path ? `<div style="font-size:12px;color:var(--muted);margin-bottom:10px;">工作区: <span class="mono">${esc(ch.workspace_path)}</span></div>` : ''}
     <div style="font-size:13px;margin-bottom:6px;"><strong>题目描述</strong></div>
     <pre>${esc(ch.description || '(尚未拉取详情)')}</pre>
@@ -986,6 +1547,22 @@ async function refreshAll() {
   try { await Promise.all([fetchOverview(), fetchChallenges(), fetchEvents()]); } catch (e) { console.error(e); }
 }
 
+function updateContestCountdown() {
+  const el = document.getElementById('contestCountdown');
+  if (!el || !liveState.contestStartMs || !liveState.contestEndMs) return;
+  const now = Date.now();
+  el.classList.remove('live', 'urgent');
+  if (now < liveState.contestStartMs) {
+    el.textContent = `⏱ 距开赛 ${fmtDur((liveState.contestStartMs - now) / 1000)}`;
+  } else if (now < liveState.contestEndMs) {
+    const rem = (liveState.contestEndMs - now) / 1000;
+    el.textContent = `⏱ 距结束 ${fmtDur(rem)}`;
+    el.classList.add(rem <= 1800 ? 'urgent' : 'live');
+  } else {
+    el.textContent = '⏱ 赛项已结束 · 记得导出日志/WP';
+  }
+}
+
 setInterval(() => {
   const dt = (Date.now() - liveState.fetchedAtMs) / 1000;
   for (const item of liveState.activeItems) {
@@ -994,8 +1571,11 @@ setInterval(() => {
   }
   if (liveState.sceneExpiresAt) {
     const rem = liveState.sceneExpiresAt - Date.now() / 1000;
-    document.getElementById('sceneCountdown').textContent = rem > 0 ? fmtDur(rem) : '已到期';
+    const scEl = document.getElementById('sceneCountdown');
+    scEl.textContent = rem > 0 ? fmtDur(rem) : '已到期';
+    scEl.style.color = (rem > 0 && rem < 300) ? 'var(--yellow)' : '';
   }
+  updateContestCountdown();
 }, 1000);
 setInterval(() => { if (document.getElementById('autoRefresh').checked) refreshAll(); }, 5000);
 refreshAll();

@@ -11,8 +11,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError
-from .config import AppConfig
+from .ccb_client import AuthRequiredError, CcbClient, CcbError, SceneBusyError, decode_jwt_payload
+from .config import AppConfig, DEFAULT_CONTEST_END, DEFAULT_CONTEST_START, load_auth_data
 from .db import Database
 from .hub_client import HubClient, load_hub_config, save_hub_config
 
@@ -1179,6 +1179,69 @@ class CcbService:
             return {"stopped": False, "message": "当前无运行中靶机"}
         return self._stop_scene_for(sc["race_id"], sc["challenge_id"], reason="手动关闭靶机")
 
+    def env_extend(self, id_or_prefix: str | None = None) -> dict[str, Any]:
+        sc = self.db.get_active_scene()
+        if id_or_prefix:
+            ch = self._resolve_ch(id_or_prefix)
+            rid, cid, title = ch["race_id"], ch["id"], ch["title"]
+        elif sc:
+            rid, cid, title = sc["race_id"], sc["challenge_id"], sc.get("challenge_title") or sc["challenge_id"][:8]
+        else:
+            raise CcbError("当前无运行中靶机可延时。")
+
+        res = self.client.extend_scene(rid, cid)
+        # Refresh dynamic connection to read updated recycle / expires_at
+        expires_at: float | None = sc.get("expires_at") if sc else None
+        target_url = sc.get("target_url") if sc else None
+        domains: list[dict[str, Any]] = []
+        if sc and sc.get("domains_json"):
+            try:
+                domains = json.loads(sc["domains_json"])
+            except Exception:
+                domains = []
+        try:
+            conn_data = self.client.get_scene_connection(rid, cid)
+            new_url, new_domains, new_exp = _extract_scene_domains(conn_data)
+            if new_url:
+                target_url = new_url
+            if new_domains:
+                domains = new_domains
+            if new_exp:
+                expires_at = new_exp
+        except CcbError:
+            pass
+        if isinstance(res, dict):
+            rec = res.get("recycle") or res.get("left_time") or res.get("remaining_time")
+            if isinstance(rec, (int, float)) and rec > 0:
+                expires_at = time.time() + float(rec)
+
+        self.db.set_active_scene(
+            race_id=rid,
+            challenge_id=cid,
+            target_url=target_url,
+            domains=domains,
+            raw_info=json.dumps(res, ensure_ascii=False)[:1000],
+            started_at=(sc or {}).get("started_at") or time.time(),
+            expires_at=expires_at,
+            worker_id=(sc or {}).get("worker_id"),
+        )
+        if self.hub is not None:
+            try:
+                self.hub.scene_update(
+                    race_id=rid,
+                    challenge_id=cid,
+                    worker_id=(sc or {}).get("worker_id") or "default",
+                    target_url=target_url,
+                    domains=domains,
+                    raw_info=json.dumps(res, ensure_ascii=False)[:1000],
+                    expires_at=expires_at,
+                )
+            except Exception:
+                pass
+        self.db.log_event("env_extend", f"已延长动态靶机寿命：{title}", race_id=rid, challenge_id=cid)
+        fresh = self.db.get_active_scene()
+        return {"extended": True, "scene": self._serialize_scene(fresh) if fresh else None, "raw": res}
+
     # ---- Pause / Resume / Defer / Giveup / Reset ----
 
     def pause_challenge(self, id_or_prefix: str) -> dict[str, Any]:
@@ -1581,6 +1644,216 @@ class CcbService:
             "jsonl_path": str(jsonl_path),
         }
 
+    def export_writeup(self, race_id: str | None = None) -> dict[str, Any]:
+        """Generate a judge-ready Markdown Write-up draft compiling all solved challenges, flags, logs, and solver scripts."""
+        rid = race_id or self.get_active_race_id() or "all"
+        race = self.db.get_race(rid) if rid != "all" else None
+        all_chals = self.db.fetch_all_challenges(race_id=None if rid == "all" else rid)
+        solved_chals = [c for c in all_chals if c["status"] == "solved"]
+        solved_chals.sort(key=lambda c: (str(c.get("category") or "").lower(), -(float(c.get("score") or 0)), c["title"]))
+
+        logs = self.db.list_reasoning_logs(race_id=None if rid == "all" else rid, limit=10000)
+        logs_by_cid: dict[str, list[dict[str, Any]]] = {}
+        for row in logs:
+            if row.get("challenge_id"):
+                logs_by_cid.setdefault(str(row["challenge_id"]), []).append(row)
+
+        attempts = self.db.list_attempts(race_id=None if rid == "all" else rid, limit=10000)
+        flag_by_cid: dict[str, str] = {}
+        for a in attempts:
+            if a.get("is_correct") and a.get("challenge_id"):
+                flag_by_cid[str(a["challenge_id"])] = str(a.get("flag_submitted") or "")
+
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        tag = rid[:8] if rid != "all" else "all"
+        self.config.exports_dir.mkdir(parents=True, exist_ok=True)
+        wu_path = self.config.exports_dir / f"writeup_{tag}_{stamp}.md"
+
+        script_exts = {".py", ".sh", ".js", ".ts", ".c", ".cpp", ".go", ".rb", ".sage", ".ps1"}
+        lang_map = {".py": "python", ".sh": "bash", ".js": "javascript", ".ts": "typescript", ".c": "c", ".cpp": "cpp", ".go": "go", ".rb": "ruby", ".sage": "python", ".ps1": "powershell"}
+
+        total_score = sum(float(c.get("score") or 0) for c in solved_chals)
+        lines = [
+            f"# 信安竞赛·长城杯 Write-up 初稿",
+            "",
+            f"- **赛项名称**: {(race or {}).get('name') or rid}",
+            f"- **生成时间**: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+            f"- **已解题目**: {len(solved_chals)} / {len(all_chals)}（总得分 `{round(total_score, 1)}`）",
+            "",
+            "## 解题总览",
+            "",
+            "| 方向 | 题目 | 分值 | 来源 | 耗时 | Flag |",
+            "| --- | --- | ---: | --- | ---: | --- |",
+        ]
+        for c in solved_chals:
+            cid = str(c["id"])
+            fl = flag_by_cid.get(cid) or ("(平台已解)" if c.get("solve_source") == "history" else "-")
+            src = "AI / CLI" if c.get("solve_source") == "cli" else "平台记录"
+            el = format_duration(self.compute_elapsed_sec(c))
+            lines.append(f"| {c['category']} | {c['title']} | {c['score']} | {src} | {el} | `{fl}` |")
+
+        lines.extend(["", "---", ""])
+        embedded_scripts = 0
+        for idx, c in enumerate(solved_chals, start=1):
+            cid = str(c["id"])
+            fl = flag_by_cid.get(cid) or ""
+            lines.append(f"## {idx}. [{c['category']}] {c['title']} ({c['score']} 分)")
+            lines.append("")
+            if fl:
+                lines.append(f"- **Flag**: `{fl}`")
+            if c.get("worker_id"):
+                lines.append(f"- **执行代理**: `{c['worker_id']}`")
+            lines.append(f"- **耗时**: {format_duration(self.compute_elapsed_sec(c))}")
+            lines.append("")
+            if c.get("description"):
+                lines.extend(["### 题目描述", "", c["description"].strip(), ""])
+
+            c_logs = logs_by_cid.get(cid) or []
+            if c_logs:
+                lines.extend(["### 推理分析过程", ""])
+                for lg in c_logs:
+                    lines.append(f"- **[{_fmt_iso(lg['created_at'])}] `{lg['stage']}` — {lg['summary']}**")
+                    lines.append("")
+                    lines.append(lg["content"].strip())
+                    lines.append("")
+
+            # Embed solver scripts from workspace (small text scripts only, skip huge data files)
+            ws = Path(c["workspace_path"]) if c.get("workspace_path") else None
+            if ws and ws.is_dir():
+                scripts: list[Path] = []
+                for p in sorted(ws.rglob("*")):
+                    if not p.is_file():
+                        continue
+                    if p.suffix.lower() not in script_exts:
+                        continue
+                    if p.name.lower() in ("challenge.json", "readme.md"):
+                        continue
+                    try:
+                        if 0 < p.stat().st_size <= 16384:
+                            scripts.append(p)
+                    except OSError:
+                        continue
+                    if len(scripts) >= 4:
+                        break
+                if scripts:
+                    lines.extend(["### 解题脚本", ""])
+                    for sp in scripts:
+                        rel = sp.relative_to(ws)
+                        lang = lang_map.get(sp.suffix.lower(), "")
+                        code = sp.read_text(encoding="utf-8", errors="replace").rstrip()
+                        lines.append(f"#### `{rel}`")
+                        lines.append("")
+                        lines.append(f"```{lang}")
+                        lines.append(code)
+                        lines.append("```")
+                        lines.append("")
+                        embedded_scripts += 1
+            lines.extend(["---", ""])
+
+        wu_path.write_text("\n".join(lines), encoding="utf-8")
+        self.db.log_event(
+            "export",
+            f"已生成赛后 Write-up 初稿（{len(solved_chals)} 题 / {embedded_scripts} 份脚本）：{wu_path.name}",
+            race_id=None if rid == "all" else rid,
+        )
+        return {
+            "race_id": rid,
+            "solved_count": len(solved_chals),
+            "embedded_scripts": embedded_scripts,
+            "writeup_path": str(wu_path),
+        }
+
+    def doctor(self) -> dict[str, Any]:
+        """Pre-contest 1-second readiness check: auth/JWT lifetime, races, Hub, and local CTF solver toolchain."""
+        import shutil
+        import subprocess
+
+        now = time.time()
+        auth_file = load_auth_data(self.config.auth_path)
+        exp = auth_file.get("exp")
+        if not exp and auth_file.get("jwt_token"):
+            exp = decode_jwt_payload(str(auth_file["jwt_token"])).get("exp")
+        token_rem = (float(exp) - now) if isinstance(exp, (int, float)) else None
+
+        auth = self.auth_status()
+        races_info: dict[str, Any] = {"ok": False, "count": 0, "active_race_id": self.get_active_race_id()}
+        try:
+            r_res = self.sync_races()
+            races_info = {
+                "ok": True,
+                "count": len(r_res.get("races") or []),
+                "active_race_id": r_res.get("active_race_id"),
+                "races": [
+                    {"race_id": r["race_id"], "name": r["name"], "start_time": r.get("start_time"), "end_time": r.get("end_time")}
+                    for r in (r_res.get("races") or [])
+                ],
+            }
+        except Exception as exc:
+            races_info["error"] = str(exc)
+
+        py_exe = shutil.which("python") or shutil.which("python3")
+        py_mods_wanted = [
+            "Crypto", "gmpy2", "sympy", "z3", "PIL", "scapy", "requests",
+            "bs4", "openpyxl", "docx", "capstone", "pwn", "numpy", "scipy",
+            "pypdf", "py7zr", "rarfile", "qrcode", "cv2", "jwt",
+        ]
+        py_mods: dict[str, bool] = {}
+        py_version = None
+        if py_exe:
+            probe_code = (
+                "import json, sys; mods=" + json.dumps(py_mods_wanted) + "; "
+                "out={}; "
+                "\nfor m in mods:\n"
+                "  try: __import__(m); out[m]=True\n"
+                "  except Exception: out[m]=False\n"
+                "print(json.dumps({'version': sys.version.split()[0], 'mods': out}))"
+            )
+            try:
+                proc = subprocess.run([py_exe, "-c", probe_code], capture_output=True, text=True, timeout=15)
+                if proc.returncode == 0 and proc.stdout.strip():
+                    parsed = json.loads(proc.stdout.strip().splitlines()[-1])
+                    py_version = parsed.get("version")
+                    py_mods = parsed.get("mods") or {}
+            except Exception:
+                pass
+
+        tools_check = {
+            t: bool(shutil.which(t))
+            for t in ("python", "uv", "node", "git", "ffmpeg", "wsl", "7z", "tshark", "exiftool")
+        }
+        missing_mods = [m for m, ok in py_mods.items() if not ok]
+        recs: list[str] = []
+        if not auth.get("authenticated"):
+            recs.append("尚未认证：请在浏览器登录 ccb.xctf.org.cn 完成承诺书后，复制 document.cookie 导入。")
+        elif token_rem is not None and token_rem < 900:
+            recs.append(f"JWT 凭据剩余 {format_duration(token_rem)}，建议立即重新从浏览器复制 Cookie 续期！")
+        if missing_mods:
+            recs.append(f"建议补充安装 Python 解题库：{', '.join(missing_mods)}")
+        if not recs:
+            recs.append("全部体检项通过，随时可开赛抢一血！")
+
+        return {
+            "ready": bool(auth.get("authenticated")) and bool(races_info.get("ok")),
+            "auth": {
+                **auth,
+                "exp": exp,
+                "token_remaining_sec": round(token_rem, 1) if token_rem is not None else None,
+                "token_remaining_human": format_duration(token_rem) if token_rem is not None else None,
+            },
+            "races": races_info,
+            "hub": self.hub_status(),
+            "local_python": {
+                "executable": py_exe,
+                "version": py_version,
+                "installed_count": sum(1 for v in py_mods.values() if v),
+                "total_checked": len(py_mods_wanted),
+                "missing": missing_mods,
+                "modules": py_mods,
+            },
+            "cli_tools": tools_check,
+            "recommendations": recs,
+        }
+
     # ---- Stats & Dashboard Overview ----
 
     def get_stats(self, race_id: str | None = None) -> dict[str, Any]:
@@ -1679,6 +1952,25 @@ class CcbService:
         races = self.db.list_races()
         active_race = self.db.get_race(rid) if rid else None
 
+        # Read JWT expiration for proactive renewal warnings on dashboard
+        auth_file = load_auth_data(self.config.auth_path)
+        auth_exp = auth_file.get("exp")
+        if not auth_exp and auth_file.get("jwt_token"):
+            auth_exp = decode_jwt_payload(str(auth_file["jwt_token"])).get("exp")
+        token_rem = (float(auth_exp) - now) if isinstance(auth_exp, (int, float)) else None
+
+        # Contest window for live 8-hour countdown (prefer active race if its end_time is in the future, else official Dec 27 prelims)
+        c_start = DEFAULT_CONTEST_START
+        c_end = DEFAULT_CONTEST_END
+        if active_race and active_race.get("start_time") and active_race.get("end_time"):
+            try:
+                end_dt = datetime.strptime(str(active_race["end_time"])[:19], "%Y-%m-%d %H:%M:%S")
+                if end_dt.timestamp() > now:
+                    c_start = str(active_race["start_time"])[:19]
+                    c_end = str(active_race["end_time"])[:19]
+            except Exception:
+                pass
+
         return {
             "generated_at": now,
             "event_id": meta.get("event_id") or self.config.event_id,
@@ -1688,6 +1980,11 @@ class CcbService:
             "races": races,
             "account_username": meta.get("account_username"),
             "is_logged_in": meta.get("auth_verified") == "1",
+            "auth_exp": auth_exp,
+            "token_remaining_sec": round(token_rem, 1) if token_rem is not None else None,
+            "token_remaining_human": format_duration(token_rem) if token_rem is not None else None,
+            "token_expiring_soon": bool(token_rem is not None and 0 < token_rem < 900),
+            "contest_window": {"start_time": c_start, "end_time": c_end},
             "last_sync_at": float(meta["last_sync_at"]) if meta.get("last_sync_at") else None,
             "reasoning_logs_count": self.db.count_reasoning_logs(race_id=rid),
             "notices": self.db.list_notices(race_id=rid, limit=10),

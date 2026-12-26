@@ -120,6 +120,9 @@ class FakeCcbClient:
         self.stopped_scenes.append(checkpoint_id)
         return {"stopped": True}
 
+    def extend_scene(self, race_id: str, checkpoint_id: str) -> dict[str, Any]:
+        return {"extended": True, "recycle": 3600}
+
     def submit_flag(self, race_id: str, checkpoint_id: str, flag: str) -> dict[str, Any]:
         self.submit_calls.append((checkpoint_id, flag))
         ok = self.correct_flags.get(checkpoint_id) == flag
@@ -176,6 +179,11 @@ def test_full_lifecycle_guardrails_and_rule5_logs(tmp_path: Path) -> None:
     except SceneBusyError:
         pass
 
+    # Extend active scene & verify updated recycle lifetime
+    ext_res = svc.env_extend("chk-web-001")
+    assert ext_res["extended"] is True
+    assert ext_res["scene"] is not None
+
     # Record Rule-5 reasoning log
     log_res = svc.add_reasoning_log(
         challenge_id="chk-web-001",
@@ -206,13 +214,24 @@ def test_full_lifecycle_guardrails_and_rule5_logs(tmp_path: Path) -> None:
     assert ok["correct"] is True
     assert ok["challenge"]["solve_source"] == "cli"
 
-    # Export Rule-5 reasoning logs (Markdown + JSONL)
+    # Export Rule-5 reasoning logs (Markdown + JSONL) and Write-up draft
     exp = svc.export_reasoning_logs()
     assert exp["logs_count"] >= 4
     assert Path(exp["markdown_path"]).exists()
     assert Path(exp["jsonl_path"]).exists()
     md_text = Path(exp["markdown_path"]).read_text(encoding="utf-8")
     assert "EasyRSA" in md_text and "WebWarmup" in md_text
+
+    wu = svc.export_writeup()
+    assert wu["solved_count"] == 2
+    assert Path(wu["writeup_path"]).exists()
+    wu_text = Path(wu["writeup_path"]).read_text(encoding="utf-8")
+    assert "flag{crypto_ok}" in wu_text and "EasyRSA" in wu_text
+
+    # Pre-contest doctor check
+    doc = svc.doctor()
+    assert doc["ready"] is True
+    assert doc["races"]["ok"] is True
 
     # Notices sync
     n_res = svc.sync_notices()
@@ -257,11 +276,17 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     reclaimed = svc.db.atomic_claim_next(race_id="race-par-001", worker_id="w-rev", only_deferred=True)
     assert reclaimed is not None and reclaimed["id"] == "cid-000"
 
-    # Dashboard API checks
+    # Dashboard API & static asset checks
     svc.close()
     tc = TestClient(create_app(cfg))
     assert tc.get("/").status_code == 200
     assert "信安竞赛·长城杯" in tc.get("/").text
+    assert tc.get("/static/fonts.css").status_code == 200
+    r_bg = tc.get("/static/BG.webp")
+    assert r_bg.status_code == 200 and r_bg.headers["content-type"].startswith("image/webp")
+    r_font = tc.get("/static/fonts/manrope-latin.woff2")
+    assert r_font.status_code == 200 and r_font.headers["content-type"].startswith("font/woff2")
+    assert tc.get("/static/../app.py").status_code == 404
     assert tc.get("/api/overview").json()["summary"]["deferred"] == 1
     r_def = tc.post("/api/actions/defer/cid-000", json={"reason": "面板手动移入"})
     assert r_def.status_code == 200
@@ -269,6 +294,11 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     r_exp = tc.post("/api/actions/export-log")
     assert r_exp.status_code == 200
     assert r_exp.json()["logs_count"] >= 2
+    r_wu = tc.post("/api/actions/export-writeup")
+    assert r_wu.status_code == 200
+    assert "writeup_path" in r_wu.json()
+    ov = tc.get("/api/overview").json()
+    assert "contest_window" in ov and "token_expiring_soon" in ov
 
 
 def test_multi_pc_lan_hub_zero_collision_and_log_aggregation(tmp_path: Path) -> None:

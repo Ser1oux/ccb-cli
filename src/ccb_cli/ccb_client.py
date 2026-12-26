@@ -485,6 +485,25 @@ class CcbClient:
         )
         return res.get("data") if isinstance(res.get("data"), dict) else res
 
+    def extend_scene(self, race_id: str, checkpoint_id: str) -> dict[str, Any]:
+        """Request dynamic scene lifetime extension (tries standard XCTF/ADWorld delay endpoints)."""
+        attempts: list[tuple[str, str, dict[str, Any] | None]] = [
+            ("PUT", f"/api/ct/web/jeopardy_race/race/{race_id}/scenes/", {"checkpoint_id": checkpoint_id}),
+            ("POST", f"/api/ct/web/jeopardy_race/race/{race_id}/scenes/delay/", {"checkpoint_id": checkpoint_id}),
+            ("PUT", f"/api/ct/web/jeopardy_race/race/{race_id}/scenes/dynamic/{checkpoint_id}/", None),
+        ]
+        last_err: Exception | None = None
+        for method, path, body in attempts:
+            try:
+                res = self._request_json(method, path, json_body=body, auth=True, retries=0)
+                return res.get("data") if isinstance(res.get("data"), dict) else res
+            except AuthRequiredError:
+                raise
+            except CcbError as exc:
+                last_err = exc
+                continue
+        raise CcbError(f"靶机延时失败（请检查平台是否支持延时或直接在网页端点击延时）：{last_err}")
+
     def submit_flag(self, race_id: str, checkpoint_id: str, flag: str) -> dict[str, Any]:
         res = self._request_json(
             "POST",
