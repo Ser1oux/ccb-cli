@@ -99,6 +99,49 @@ def _extract_scene_domains(conn_data: dict[str, Any]) -> tuple[str | None, list[
     return target_url, out, expires_at
 
 
+def _parse_bool_strict(val: Any, *, allow_int_one: bool = False) -> bool:
+    if type(val) is bool:
+        return val
+    if allow_int_one and isinstance(val, int) and val == 1:
+        return True
+    if isinstance(val, str):
+        low = val.strip().lower()
+        if low in ("true", "yes"):
+            return True
+        if allow_int_one and low == "1":
+            return True
+    return False
+
+
+def _parse_is_solved(item: dict[str, Any]) -> bool:
+    """Strictly determine whether THIS user/team solved the challenge.
+    Never treat global solve count (`solved: int`, e.g. 1/2/5 teams solved) or string `"false"` as self-solved!
+    """
+    for key in ("is_solved", "is_pass", "self_solved", "team_solved", "user_solved", "has_solved", "solved_by_me"):
+        if key in item and item[key] is not None:
+            return _parse_bool_strict(item[key], allow_int_one=True)
+    # Bare `solved` is ONLY self-solved if strictly a JSON bool (`true`), NEVER an int count or solver list.
+    if "solved" in item and type(item["solved"]) is bool:
+        return bool(item["solved"])
+    return False
+
+
+def _parse_solves_count(item: dict[str, Any]) -> int:
+    for key in ("solved_count", "solve_count", "pass_count", "solves"):
+        v = item.get(key)
+        if v is not None and type(v) is not bool:
+            try:
+                return max(0, int(v))
+            except (TypeError, ValueError):
+                pass
+    sv = item.get("solved")
+    if isinstance(sv, int) and type(sv) is not bool:
+        return max(0, sv)
+    if isinstance(sv, list):
+        return len(sv)
+    return 0
+
+
 class CcbService:
     def __init__(
         self,
@@ -495,16 +538,10 @@ class CcbService:
                 or "Unknown"
             ).strip()
             score = float(it.get("score") or it.get("current_score") or 0)
-            solves = int(
-                it.get("solved_count")
-                or it.get("solve_count")
-                or it.get("pass_count")
-                or it.get("solves")
-                or 0
-            )
+            solves = _parse_solves_count(it)
             online = bool(it.get("online", True))
             with_scene = bool(it.get("with_scene") or it.get("is_dynamic") or it.get("has_scene"))
-            is_solved = bool(it.get("is_solved") or it.get("is_pass") or it.get("solved"))
+            is_solved = _parse_is_solved(it)
             if is_solved:
                 solved_cnt += 1
             if solved_only and not is_solved:
@@ -670,13 +707,18 @@ class CcbService:
         desc = str(d.get("desc") or d.get("description") or d.get("content") or "")
         hint = str(d.get("hint") or d.get("tips") or "")
         extra_links = extract_urls(desc + "\n" + hint)
+        detail_solves: int | None = None
+        if any(k in d for k in ("solved_count", "solve_count", "pass_count", "solves")) or (
+            isinstance(d.get("solved"), int) and type(d.get("solved")) is not bool
+        ):
+            detail_solves = _parse_solves_count(d)
         self.db.update_challenge_detail(
             challenge_id=challenge_id,
             race_id=rid,
             title=str(d.get("name") or d.get("title") or ""),
             category=str(d.get("direction") or d.get("category") or ""),
             score=float(d["score"]) if d.get("score") is not None else None,
-            solves_count=int(d["solved_count"]) if d.get("solved_count") is not None else None,
+            solves_count=detail_solves,
             description=desc,
             hint=hint,
             with_scene=bool(d.get("with_scene") or d.get("scene_config")),
@@ -687,7 +729,7 @@ class CcbService:
             flag_type=str(d.get("flag_type") or "") or None,
             is_answer_limit=bool(d.get("is_answer_limit")),
             require_submit=bool(d.get("require_submit")),
-            remote_solved=bool(d.get("is_solved") or d.get("is_pass")),
+            remote_solved=_parse_is_solved(d),
         )
         fresh = self.db.get_challenge(challenge_id)
         assert fresh is not None
@@ -1644,12 +1686,14 @@ class CcbService:
     def reset_challenge(self, id_or_prefix: str) -> dict[str, Any]:
         self.reconcile_idle()
         ch = self._resolve_ch(id_or_prefix)
-        if ch["status"] == "solved":
-            raise CcbError(f"题目 {ch['title']} 已解出，不支持重置。")
+        if ch["status"] == "solved" and ch.get("solve_source") == "cli":
+            raise CcbError(f"题目 {ch['title']} 已由本机 CLI 提交解出，不支持重置。")
         now = time.time()
         self.db.update_challenge_fields(
             ch["id"],
             status="todo",
+            remote_solved=0,
+            solve_source=None,
             worker_id=None,
             wrong_attempts=0,
             skip_reason=None,
@@ -1722,7 +1766,11 @@ class CcbService:
 
         res = self.client.submit_flag(rid, cid, clean_flag)
         payload = res.get("data") if isinstance(res.get("data"), dict) else {}
-        is_pass = bool(payload.get("is_pass"))
+        is_pass = (
+            _parse_bool_strict(payload.get("is_pass"), allow_int_one=True)
+            or _parse_bool_strict(payload.get("is_solved"), allow_int_one=True)
+            or _parse_bool_strict(payload.get("correct"), allow_int_one=True)
+        )
         is_dup = bool(payload.get("is_duplicate"))
         score_awarded = payload.get("score")
         msg = str(res.get("message") or ("Flag 正确！" if is_pass else "Flag 错误"))

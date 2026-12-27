@@ -360,12 +360,23 @@ class Database:
                     ),
                 )
             else:
-                new_remote = 1 if (existing["remote_solved"] or remote_solved) else 0
-                new_status = existing["status"]
-                new_source = existing["solve_source"]
-                if remote_solved and existing["status"] != "solved":
+                if remote_solved:
+                    new_remote = 1
                     new_status = "solved"
                     new_source = existing["solve_source"] or "history"
+                elif existing["solve_source"] == "cli" and existing["status"] == "solved":
+                    new_remote = 1
+                    new_status = "solved"
+                    new_source = "cli"
+                elif existing["solve_source"] == "history" and existing["status"] == "solved":
+                    # Self-heal false-positive remote_solved rows when live platform reports unsolved
+                    new_remote = 0
+                    new_status = "todo"
+                    new_source = None
+                else:
+                    new_remote = 0
+                    new_status = existing["status"]
+                    new_source = existing["solve_source"]
                 eff_scene = 1 if (existing["with_scene"] or with_scene) else 0
                 conn.execute(
                     """
@@ -462,12 +473,22 @@ class Database:
                     ),
                 )
             else:
-                new_remote = 1 if (row["remote_solved"] or remote_solved) else 0
-                new_status = row["status"]
-                new_source = row["solve_source"]
-                if remote_solved and row["status"] != "solved":
+                if remote_solved:
+                    new_remote = 1
                     new_status = "solved"
                     new_source = row["solve_source"] or "history"
+                elif row["solve_source"] == "cli" and row["status"] == "solved":
+                    new_remote = 1
+                    new_status = "solved"
+                    new_source = "cli"
+                elif row["solve_source"] == "history" and row["status"] == "solved":
+                    new_remote = 0
+                    new_status = "todo"
+                    new_source = None
+                else:
+                    new_remote = 0
+                    new_status = row["status"]
+                    new_source = row["solve_source"]
                 conn.execute(
                     """
                     UPDATE challenges SET

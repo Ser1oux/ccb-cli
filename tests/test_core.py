@@ -319,7 +319,7 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     assert "writeup_path" in r_wu.json()
     ov = tc.get("/api/overview").json()
     assert "contest_window" in ov and "token_expiring_soon" in ov
-    assert ov.get("version") == "0.3.9"
+    assert ov.get("version") == "0.3.10"
     assert extract_race_id_from_input("https://ccb.xctf.org.cn/saas/contest/web/contest/flag/a9cd628d795d5a6b68eeebd7e26795e2/GuidePage") == "a9cd628d795d5a6b68eeebd7e26795e2"
     r_url = tc.post("/api/races/use", json={"race_id": "https://ccb.xctf.org.cn/saas/contest/web/contest/flag/0123456789abcdef0123456789abcdef/GuidePage"})
     assert r_url.status_code == 200 and r_url.json()["active_race_id"] == "0123456789abcdef0123456789abcdef"
@@ -681,4 +681,45 @@ def test_check_auth_post_heartbeat_and_ad002000_fallback(tmp_path: Path) -> None
     assert res3["authenticated"] is False
     assert "AD-002003" in res3["message"]
     cli3.close()
+
+
+def test_solved_count_int_not_misread_as_self_solved_and_self_heals(tmp_path: Path) -> None:
+    cfg = AppConfig.load(root_dir=tmp_path)
+    fake = FakeCcbClient()
+
+    # Simulate live platform returning integer `solved` (global teams solved!) + string `"false"`
+    def _live_like_checkpoints(race_id: str, direction: str | None = None) -> list[dict[str, Any]]:
+        return [
+            {"resource_id": "chk-web-1", "name": "Web1", "direction": "Web", "score": 200, "solved": 3, "online": True},
+            {"resource_id": "chk-ai-1", "name": "AI1", "direction": "AI", "score": 200, "solved": 1, "is_solved": "false", "online": True},
+            {"resource_id": "chk-pwn-1", "name": "Pwn1", "direction": "Pwn", "score": 500, "solved": 0, "is_solved": True, "online": True},
+        ]
+
+    fake.list_checkpoints = _live_like_checkpoints  # type: ignore[method-assign]
+    svc = CcbService(cfg, client=fake)  # type: ignore[arg-type]
+    svc.use_race("race-live-01", name="初赛")
+
+    # Pre-seed a stale false-positive `history` solved record (as created by v0.3.9)
+    svc.db.upsert_challenge_summary(
+        challenge_id="chk-web-1",
+        race_id="race-live-01",
+        title="Web1",
+        category="Web",
+        score=200,
+        solves_count=0,
+        remote_solved=True,
+    )
+    assert svc.db.get_challenge("chk-web-1")["status"] == "solved"  # type: ignore[index]
+
+    # Syncing in v0.3.10 MUST NOT mark integer `solved: 3` / `is_solved: "false"` as solved,
+    # MUST extract solves_count=3 and 1, AND MUST self-heal stale `history` back to `todo`!
+    res = svc.sync_challenges()
+    assert res["remote_solved_total"] == 1
+    c_web = svc.db.get_challenge("chk-web-1")
+    c_ai = svc.db.get_challenge("chk-ai-1")
+    c_pwn = svc.db.get_challenge("chk-pwn-1")
+    assert c_web is not None and c_web["status"] == "todo" and c_web["remote_solved"] == 0 and c_web["solves_count"] == 3
+    assert c_ai is not None and c_ai["status"] == "todo" and c_ai["remote_solved"] == 0 and c_ai["solves_count"] == 1
+    assert c_pwn is not None and c_pwn["status"] == "solved" and c_pwn["remote_solved"] == 1
+    svc.close()
 
