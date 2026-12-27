@@ -336,7 +336,12 @@ class CcbClient:
 
             code = str(data.get("code") or "")
             msg = str(data.get("message") or data.get("msg") or "")
-            if code == "AD-000004" or ("未登录" in msg) or ("token" in msg.lower() and "expired" in msg.lower()):
+            if (
+                code in ("AD-000004", "AD-002003")
+                or ("未登录" in msg)
+                or ("身份认证失败" in msg)
+                or ("token" in msg.lower() and "expired" in msg.lower())
+            ):
                 if self.db:
                     self.db.set_meta("auth_verified", "0")
                 raise AuthRequiredError(f"登录态已失效（{code or resp.status_code}）：{msg or '请重新导入凭据'}")
@@ -375,42 +380,74 @@ class CcbClient:
             or ""
         ).strip()
 
-        # Verify against live lightweight heartbeat endpoint
-        try:
-            res = self._request_json("GET", "/api/ct/web/service/user/heartbeat/", auth=True, retries=1)
-            d = res.get("data") if isinstance(res.get("data"), dict) else {}
-            if not uname:
-                uname = str(d.get("username") or d.get("nickname") or d.get("name") or "已认证选手").strip()
-            if self.db:
-                self.db.set_meta("auth_verified", "1")
-                self.db.set_meta("account_username", uname)
-            return {
-                "authenticated": True,
-                "username": uname,
-                "exp": exp,
-                "message": "登录凭据有效",
-            }
-        except AuthRequiredError as exc:
-            return {"authenticated": False, "username": None, "message": str(exc)}
-        except CcbError as exc:
-            # If heartbeat route differs on some deployments, fall back to race base check when race_id is known
-            if race_id:
+        # Verify against live lightweight heartbeat endpoint (DRF heartbeat uses POST; fall back to GET)
+        last_err: CcbError | None = None
+        for method, body in (("POST", {}), ("GET", None)):
+            try:
+                res = self._request_json(
+                    method,
+                    "/api/ct/web/service/user/heartbeat/",
+                    json_body=body,
+                    auth=True,
+                    retries=0,
+                )
+                d = res.get("data") if isinstance(res.get("data"), dict) else {}
+                if not uname:
+                    uname = str(d.get("username") or d.get("nickname") or d.get("name") or "已认证选手").strip()
+                if self.db:
+                    self.db.set_meta("auth_verified", "1")
+                    self.db.set_meta("account_username", uname)
+                return {
+                    "authenticated": True,
+                    "username": uname,
+                    "exp": exp,
+                    "message": "登录凭据有效",
+                }
+            except AuthRequiredError as exc:
+                return {"authenticated": False, "username": None, "message": str(exc)}
+            except CcbError as exc:
+                last_err = exc
+                continue
+
+        # Fallback: if heartbeat method/path differs on this deployment (e.g. AD-002000),
+        # verify against the active race's authenticated base/info endpoint.
+        eff_race_id = race_id
+        if not eff_race_id and self.db:
+            eff_race_id = self.db.get_meta("active_race_id")
+            if not eff_race_id:
+                races = self.db.list_races()
+                if races:
+                    eff_race_id = str(races[0].get("race_id") or "").strip() or None
+        if not eff_race_id:
+            try:
+                ev = self.fetch_event_detail()
+                ev_races = ev.get("races") or []
+                if ev_races and isinstance(ev_races[0], dict):
+                    eff_race_id = str(ev_races[0].get("race_id") or ev_races[0].get("id") or "").strip() or None
+            except CcbError:
+                pass
+
+        if eff_race_id:
+            for check_fn in (self.get_race_base, self.get_race_info):
                 try:
-                    self.get_race_base(race_id)
+                    check_fn(eff_race_id)
+                    final_name = uname or "已认证选手"
                     if self.db:
                         self.db.set_meta("auth_verified", "1")
-                        self.db.set_meta("account_username", uname or "已认证选手")
+                        self.db.set_meta("account_username", final_name)
                     return {
                         "authenticated": True,
-                        "username": uname or "已认证选手",
+                        "username": final_name,
                         "exp": exp,
                         "message": "登录凭据有效（赛事接口校验通过）",
                     }
                 except AuthRequiredError as exc2:
                     return {"authenticated": False, "username": None, "message": str(exc2)}
-                except CcbError:
-                    pass
-            return {"authenticated": False, "username": uname or None, "message": str(exc)}
+                except CcbError as exc2:
+                    last_err = exc2
+                    continue
+
+        return {"authenticated": False, "username": uname or None, "message": str(last_err or "校验失败")}
 
     def fetch_event_detail(self, event_id: str | None = None) -> dict[str, Any]:
         eid = event_id or self.config.event_id

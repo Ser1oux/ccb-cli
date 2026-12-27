@@ -319,7 +319,7 @@ def test_parallel_atomic_claim_and_deferred_partition(tmp_path: Path) -> None:
     assert "writeup_path" in r_wu.json()
     ov = tc.get("/api/overview").json()
     assert "contest_window" in ov and "token_expiring_soon" in ov
-    assert ov.get("version") == "0.3.8"
+    assert ov.get("version") == "0.3.9"
     assert extract_race_id_from_input("https://ccb.xctf.org.cn/saas/contest/web/contest/flag/a9cd628d795d5a6b68eeebd7e26795e2/GuidePage") == "a9cd628d795d5a6b68eeebd7e26795e2"
     r_url = tc.post("/api/races/use", json={"race_id": "https://ccb.xctf.org.cn/saas/contest/web/contest/flag/0123456789abcdef0123456789abcdef/GuidePage"})
     assert r_url.status_code == 200 and r_url.json()["active_race_id"] == "0123456789abcdef0123456789abcdef"
@@ -620,4 +620,65 @@ def test_builtin_zero_dep_ctf_toolkit(tmp_path: Path) -> None:
     assert all("__MACOSX" not in c["file"] and "CHALLENGE.md" not in c["file"] for c in rc["code_previews"])
     assert any("a.py" in c["file"] for c in rc["code_previews"])
     assert any("ccb{zip_peek_ok}" in h for h in rc["instant_hits"])
+
+
+def test_check_auth_post_heartbeat_and_ad002000_fallback(tmp_path: Path) -> None:
+    import httpx
+    from ccb_cli.ccb_client import CcbClient
+    from ccb_cli.db import Database
+
+    cfg = AppConfig.load(root_dir=tmp_path)
+    db = Database(cfg.db_path)
+    db.set_meta("active_race_id", "723aec37ad1f7a17df7e5ade9128340d")
+    tok = _make_fake_jwt({"username": "player_01", "exp": int(time.time()) + 3600})
+
+    # Case 1: POST heartbeat succeeds directly
+    seen_methods: list[tuple[str, str]] = []
+
+    def handler_post_ok(request: httpx.Request) -> httpx.Response:
+        seen_methods.append((request.method, request.url.path))
+        if request.url.path.endswith("/heartbeat/") and request.method == "POST":
+            return httpx.Response(200, json={"code": "AD-000000", "data": {"username": "player_01"}})
+        return httpx.Response(405, json={"code": "AD-002000", "message": "接口方法不被允许"})
+
+    cli1 = CcbClient(cfg, db=db)
+    cli1._client.close()
+    cli1._client = httpx.Client(base_url=cfg.base_url, transport=httpx.MockTransport(handler_post_ok))
+    res1 = cli1.import_credentials(f"tenant=ccb; cr_jwttoken={tok}")
+    assert res1["authenticated"] is True
+    assert res1["username"] == "player_01"
+    assert seen_methods[0] == ("POST", "/api/ct/web/service/user/heartbeat/")
+    cli1.close()
+
+    # Case 2: Both POST and GET heartbeat return AD-002000 -> auto-fallback to active_race_id /base/
+    seen_fallback: list[tuple[str, str]] = []
+
+    def handler_fallback(request: httpx.Request) -> httpx.Response:
+        seen_fallback.append((request.method, request.url.path))
+        if request.url.path.endswith("/heartbeat/"):
+            return httpx.Response(200, json={"code": "AD-002000", "message": "接口方法不被允许"})
+        if request.url.path.endswith("/race/723aec37ad1f7a17df7e5ade9128340d/base/"):
+            return httpx.Response(200, json={"code": "AD-000000", "data": {"name": "初赛"}})
+        return httpx.Response(404, json={"code": "AD-404", "message": "not found"})
+
+    cli2 = CcbClient(cfg, db=db)
+    cli2._client.close()
+    cli2._client = httpx.Client(base_url=cfg.base_url, transport=httpx.MockTransport(handler_fallback))
+    res2 = cli2.check_auth()
+    assert res2["authenticated"] is True
+    assert "赛事接口校验通过" in res2["message"]
+    assert ("GET", "/api/ct/web/jeopardy_race/race/723aec37ad1f7a17df7e5ade9128340d/base/") in seen_fallback
+    cli2.close()
+
+    # Case 3: AD-002003 (jwt invalid) fails immediately as unauthenticated
+    def handler_unauth(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"code": "AD-002003", "message": "身份认证失败"})
+
+    cli3 = CcbClient(cfg, db=db)
+    cli3._client.close()
+    cli3._client = httpx.Client(base_url=cfg.base_url, transport=httpx.MockTransport(handler_unauth))
+    res3 = cli3.check_auth()
+    assert res3["authenticated"] is False
+    assert "AD-002003" in res3["message"]
+    cli3.close()
 
